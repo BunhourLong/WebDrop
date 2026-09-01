@@ -1,0 +1,8 @@
+// Monorepo layout: this file lives at <repo>/apps/app/android/settings.gradle,
+// so the hoisted node_modules is three levels up (android -> app -> apps -> repo root).
+pluginManagement { includeBuild("../../../node_modules/@react-native/gradle-plugin") }
+plugins { id("com.facebook.react.settings") }
+extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
+rootProject.name = 'WebDrop'
+include ':app'
+includeBuild('../../../node_modules/@react-native/gradle-plugin')

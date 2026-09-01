@@ -1,0 +1,13 @@
+{
+  "name": "WebDrop",
+  "displayName": "WebDrop",
+  "expo": {
+    "name": "WebDrop",
+    "slug": "webdrop",
+    "platforms": ["android", "web"],
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    }
+  }
+}
