@@ -21,10 +21,15 @@ import type {
   ServerToClientEvents,
 } from '@shared/events';
 
-/** Structural type for the socket.io-client Socket, so this file compiles
- *  before `npm i -w @webdrop/app socket.io-client`. Swap for:
- *    import { io, type Socket } from 'socket.io-client';
- *    type SignallingSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+/**
+ * Structural type for the socket.io-client Socket, so this file compiles
+ * before the dependency is added.
+ *
+ * Stub — install with:
+ *   npm i -w @webdrop/app socket.io-client
+ * then swap this interface for:
+ *   import { io, type Socket } from 'socket.io-client';
+ *   type SignallingSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
  */
 export interface SignallingSocket {
   connected: boolean;
