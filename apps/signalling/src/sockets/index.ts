@@ -33,9 +33,6 @@ export function createSocketServer(httpServer: HttpServer): AppServer {
     // socket id: every socket auto-joins a room named after it, so the relay's
     // io.to(peerId) reaches exactly this socket.
     socket.data.peerId = socket.id;
-    socket.data.roomId = null;
-    socket.data.displayName = '';
-    socket.data.platform = 'web';
 
     logger.debug({ peerId: socket.data.peerId }, 'peer connected');
 
