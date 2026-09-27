@@ -3,8 +3,6 @@
  * (or anything else) without touching the services that use it.
  *
  * Deliberately no DB / Redis / auth library yet.
- *
- * Stub bodies — signatures and the Map layout are final.
  */
 import type { Peer, PeerId, Pin, RoomId } from '@shared/events';
 
@@ -45,40 +43,50 @@ export function createMemoryStore(): Store {
   /** pin -> pin record */
   const pins = new Map<Pin, PinRecord>();
 
-  void rooms;
-  void peerRooms;
-  void pins;
+  /** Drops the index entry only if it still points at this room. */
+  const unindex = (peerId: PeerId, roomId: RoomId): void => {
+    if (peerRooms.get(peerId) === roomId) peerRooms.delete(peerId);
+  };
 
   return {
-    createRoom: () => {
-      throw new Error('memory.store.createRoom: not implemented');
+    createRoom: (room) => {
+      rooms.set(room.id, room);
+      for (const peerId of room.peers.keys()) peerRooms.set(peerId, room.id);
     },
-    getRoom: () => {
-      throw new Error('memory.store.getRoom: not implemented');
+    getRoom: (roomId) => rooms.get(roomId),
+    deleteRoom: (roomId) => {
+      const room = rooms.get(roomId);
+      if (!room) return;
+      for (const peerId of room.peers.keys()) unindex(peerId, roomId);
+      rooms.delete(roomId);
     },
-    deleteRoom: () => {
-      throw new Error('memory.store.deleteRoom: not implemented');
+    addPeer: (roomId, peer) => {
+      const room = rooms.get(roomId);
+      if (!room) throw new Error(`memory.store.addPeer: no room ${roomId}`);
+      room.peers.set(peer.id, peer);
+      peerRooms.set(peer.id, roomId);
     },
-    addPeer: () => {
-      throw new Error('memory.store.addPeer: not implemented');
+    removePeer: (roomId, peerId) => {
+      rooms.get(roomId)?.peers.delete(peerId);
+      unindex(peerId, roomId);
     },
-    removePeer: () => {
-      throw new Error('memory.store.removePeer: not implemented');
+    findRoomIdByPeer: (peerId) => peerRooms.get(peerId),
+    savePin: (record) => {
+      pins.set(record.pin, record);
     },
-    findRoomIdByPeer: () => {
-      throw new Error('memory.store.findRoomIdByPeer: not implemented');
+    getPin: (pin) => pins.get(pin),
+    deletePin: (pin) => {
+      pins.delete(pin);
     },
-    savePin: () => {
-      throw new Error('memory.store.savePin: not implemented');
-    },
-    getPin: () => {
-      throw new Error('memory.store.getPin: not implemented');
-    },
-    deletePin: () => {
-      throw new Error('memory.store.deletePin: not implemented');
-    },
-    deleteExpiredPins: () => {
-      throw new Error('memory.store.deleteExpiredPins: not implemented');
+    deleteExpiredPins: (now) => {
+      let dropped = 0;
+      for (const [pin, record] of pins) {
+        if (record.expiresAt <= now) {
+          pins.delete(pin);
+          dropped++;
+        }
+      }
+      return dropped;
     },
   };
 }
