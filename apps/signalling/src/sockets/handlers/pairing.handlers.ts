@@ -52,22 +52,8 @@ export function registerPairingHandlers(io: AppServer, socket: AppSocket): void 
         return;
       }
 
-      const joined = roomService.joinRoom({
-        roomId: result.roomId,
-        peerId: socket.data.peerId,
-        displayName: input.displayName,
-        platform: input.platform,
-      });
-
-      socket.data.roomId = joined.room.roomId;
-      void socket.join(joined.room.roomId);
-
-      socket.to(joined.room.roomId).emit(EVENTS.room.peerJoined, {
-        roomId: joined.room.roomId,
-        peer: joined.self,
-      });
-
-      ack(ok(joined));
+      // Rooms come from the network now; pairing notifies both sides in 2.3.
+      ack(ok(null));
     } catch (error) {
       logger.error({ err: error }, 'pairing:redeem-pin failed');
       ack(fail('INTERNAL', 'Could not redeem PIN'));

@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import type { Peer } from '@shared/events';
 import { createMemoryStore } from './memory.store.js';
 
-const peer = (id: string): Peer => ({ id, displayName: id, platform: 'web' });
+const peer = (id: string): Peer => ({
+  id,
+  deviceUuid: '0b6c1e8e-4d0a-4c2b-9a51-3f1f0c2d7e11',
+  label: id,
+  platform: 'linux',
+  clientKind: 'Firefox',
+  joinedAt: 0,
+});
 const room = (id: string, ...peers: Peer[]) => ({
   id,
   peers: new Map(peers.map((p) => [p.id, p])),

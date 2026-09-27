@@ -11,7 +11,6 @@ import type {
   AnswerPayload,
   ClientToServerEvents,
   CreatePinPayload,
-  CreateRoomPayload,
   IcePayload,
   JoinRoomPayload,
   OfferPayload,
@@ -59,12 +58,13 @@ export interface SignallingClient {
   connect(): void;
   disconnect(): void;
 
-  createRoom(payload: CreateRoomPayload): Promise<RoomJoinedPayload>;
+  /** The server picks the room from the network; re-sent on reconnect. */
   joinRoom(payload: JoinRoomPayload): Promise<RoomJoinedPayload>;
-  leaveRoom(roomId: string): Promise<void>;
+  leaveRoom(): Promise<void>;
+  rename(label: string): Promise<void>;
 
   createPin(payload: CreatePinPayload): Promise<PinIssuedPayload>;
-  redeemPin(payload: RedeemPinPayload): Promise<RoomJoinedPayload>;
+  redeemPin(payload: RedeemPinPayload): Promise<void>;
 
   sendOffer(payload: OfferPayload): Promise<void>;
   sendAnswer(payload: AnswerPayload): Promise<void>;

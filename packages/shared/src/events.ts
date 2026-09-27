@@ -16,21 +16,39 @@ import { z } from 'zod';
 /* Primitives                                                                  */
 /* -------------------------------------------------------------------------- */
 
+/** Bump when the contract changes; room:join rejects any other version. */
+export const SCHEMA_VERSION = 1;
+
+/** Server-derived hash of the client's network — never the raw IP. */
 export const roomIdSchema = z.string().min(1).max(64);
+/** The socket id — the relay address. */
 export const peerIdSchema = z.string().min(1).max(64);
 /** 6-digit pairing PIN, generated server-side with node:crypto. */
 export const pinSchema = z.string().regex(/^\d{6}$/, 'PIN must be 6 digits');
-export const platformSchema = z.enum(['android', 'web']);
-export const displayNameSchema = z.string().min(1).max(64);
+/** The OS, which picks the icon. */
+export const platformSchema = z.enum([
+  'android',
+  'ios',
+  'windows',
+  'macos',
+  'linux',
+]);
+export const labelSchema = z.string().trim().min(1).max(40);
+/** Browser name or "Android app", shown under the label. */
+export const clientKindSchema = z.string().trim().min(1).max(40);
 
 export const peerSchema = z.object({
   id: peerIdSchema,
-  displayName: displayNameSchema,
+  /** Persistent device id for the trusted-pair cache; never shown to users. */
+  deviceUuid: z.string().uuid(),
+  label: labelSchema,
   platform: platformSchema,
+  clientKind: clientKindSchema,
+  joinedAt: z.number().int(),
 });
 
 export const roomStateSchema = z.object({
-  roomId: roomIdSchema,
+  roomKey: roomIdSchema,
   peers: z.array(peerSchema),
 });
 
@@ -63,7 +81,6 @@ export type SessionDescription = z.infer<typeof sessionDescriptionSchema>;
 
 export const SOCKET_ERROR_CODES = [
   'BAD_REQUEST',
-  'ROOM_NOT_FOUND',
   'ROOM_FULL',
   'PIN_INVALID',
   'PIN_EXPIRED',
@@ -89,19 +106,19 @@ export type AckFn<T> = (result: Ack<T>) => void;
 /* Client -> Server payloads                                                   */
 /* -------------------------------------------------------------------------- */
 
-export const createRoomPayloadSchema = z.object({
-  displayName: displayNameSchema,
-  platform: platformSchema,
-});
-
+/** The room is picked by the server from the client's network (REQ-1). */
 export const joinRoomPayloadSchema = z.object({
-  roomId: roomIdSchema,
-  displayName: displayNameSchema,
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  deviceUuid: z.string().uuid(),
+  label: labelSchema,
   platform: platformSchema,
+  clientKind: clientKindSchema,
 });
 
-export const leaveRoomPayloadSchema = z.object({
-  roomId: roomIdSchema,
+export const leaveRoomPayloadSchema = z.object({});
+
+export const renamePayloadSchema = z.object({
+  label: labelSchema,
 });
 
 export const createPinPayloadSchema = z.object({
@@ -110,8 +127,6 @@ export const createPinPayloadSchema = z.object({
 
 export const redeemPinPayloadSchema = z.object({
   pin: pinSchema,
-  displayName: displayNameSchema,
-  platform: platformSchema,
 });
 
 /** Relayed verbatim to `to`; the server never inspects the SDP. */
@@ -133,9 +148,9 @@ export const icePayloadSchema = z.object({
   candidate: iceCandidateSchema,
 });
 
-export type CreateRoomPayload = z.infer<typeof createRoomPayloadSchema>;
 export type JoinRoomPayload = z.infer<typeof joinRoomPayloadSchema>;
 export type LeaveRoomPayload = z.infer<typeof leaveRoomPayloadSchema>;
+export type RenamePayload = z.infer<typeof renamePayloadSchema>;
 export type CreatePinPayload = z.infer<typeof createPinPayloadSchema>;
 export type RedeemPinPayload = z.infer<typeof redeemPinPayloadSchema>;
 export type OfferPayload = z.infer<typeof offerPayloadSchema>;
@@ -146,8 +161,7 @@ export type IcePayload = z.infer<typeof icePayloadSchema>;
 /* Server -> Client payloads                                                   */
 /* -------------------------------------------------------------------------- */
 
-export const roomJoinedPayloadSchema = z.object({
-  room: roomStateSchema,
+export const roomJoinedPayloadSchema = roomStateSchema.extend({
   self: peerSchema,
 });
 
@@ -155,16 +169,6 @@ export const pinIssuedPayloadSchema = z.object({
   pin: pinSchema,
   roomId: roomIdSchema,
   expiresAt: z.number().int(),
-});
-
-export const peerJoinedPayloadSchema = z.object({
-  roomId: roomIdSchema,
-  peer: peerSchema,
-});
-
-export const peerLeftPayloadSchema = z.object({
-  roomId: roomIdSchema,
-  peerId: peerIdSchema,
 });
 
 /** Same shape as the outbound relay, but addressed by `from`. */
@@ -188,8 +192,6 @@ export const incomingIcePayloadSchema = z.object({
 
 export type RoomJoinedPayload = z.infer<typeof roomJoinedPayloadSchema>;
 export type PinIssuedPayload = z.infer<typeof pinIssuedPayloadSchema>;
-export type PeerJoinedPayload = z.infer<typeof peerJoinedPayloadSchema>;
-export type PeerLeftPayload = z.infer<typeof peerLeftPayloadSchema>;
 export type IncomingOfferPayload = z.infer<typeof incomingOfferPayloadSchema>;
 export type IncomingAnswerPayload = z.infer<typeof incomingAnswerPayloadSchema>;
 export type IncomingIcePayload = z.infer<typeof incomingIcePayloadSchema>;
@@ -200,12 +202,10 @@ export type IncomingIcePayload = z.infer<typeof incomingIcePayloadSchema>;
 
 export const EVENTS = {
   room: {
-    create: 'room:create',
     join: 'room:join',
     leave: 'room:leave',
-    joined: 'room:joined',
-    peerJoined: 'room:peer-joined',
-    peerLeft: 'room:peer-left',
+    rename: 'room:rename',
+    peers: 'room:peers',
   },
   pairing: {
     createPin: 'pairing:create-pin',
@@ -226,12 +226,12 @@ export const EVENTS = {
 /* -------------------------------------------------------------------------- */
 
 export interface ClientToServerEvents {
-  'room:create': (payload: CreateRoomPayload, ack: AckFn<RoomJoinedPayload>) => void;
   'room:join': (payload: JoinRoomPayload, ack: AckFn<RoomJoinedPayload>) => void;
   'room:leave': (payload: LeaveRoomPayload, ack: AckFn<null>) => void;
+  'room:rename': (payload: RenamePayload, ack: AckFn<null>) => void;
 
   'pairing:create-pin': (payload: CreatePinPayload, ack: AckFn<PinIssuedPayload>) => void;
-  'pairing:redeem-pin': (payload: RedeemPinPayload, ack: AckFn<RoomJoinedPayload>) => void;
+  'pairing:redeem-pin': (payload: RedeemPinPayload, ack: AckFn<null>) => void;
 
   'signal:offer': (payload: OfferPayload, ack: AckFn<null>) => void;
   'signal:answer': (payload: AnswerPayload, ack: AckFn<null>) => void;
@@ -239,9 +239,8 @@ export interface ClientToServerEvents {
 }
 
 export interface ServerToClientEvents {
-  'room:joined': (payload: RoomJoinedPayload) => void;
-  'room:peer-joined': (payload: PeerJoinedPayload) => void;
-  'room:peer-left': (payload: PeerLeftPayload) => void;
+  /** The full list, pushed to the whole room on every join/leave/rename. */
+  'room:peers': (payload: RoomState) => void;
 
   'pairing:pin-issued': (payload: PinIssuedPayload) => void;
   'pairing:pin-expired': (payload: Pick<PinIssuedPayload, 'pin' | 'roomId'>) => void;
@@ -261,7 +260,4 @@ export interface InterServerEvents {
 /** Per-connection state the server hangs off `socket.data`. */
 export interface SocketData {
   peerId: PeerId;
-  roomId: RoomId | null;
-  displayName: string;
-  platform: Platform;
 }

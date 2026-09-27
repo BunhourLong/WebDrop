@@ -3,7 +3,6 @@
  * register each handler group. All actual behaviour lives in the handlers and,
  * below them, the services.
  */
-import { randomUUID } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
 import { env } from '../config/env.js';
@@ -24,14 +23,16 @@ export function createSocketServer(httpServer: HttpServer): AppServer {
       origin: env.CORS_ORIGINS.length > 0 ? env.CORS_ORIGINS : false,
       credentials: true,
     },
+    // A dead socket is dropped within ~4 s (REQ-21: 5 s); defaults take ~45 s.
+    pingInterval: 2000,
+    pingTimeout: 2000,
   });
 
   io.on('connection', (socket: AppSocket) => {
-    // Per-connection state, typed by SocketData in @shared.
-    socket.data.peerId = randomUUID();
-    socket.data.roomId = null;
-    socket.data.displayName = '';
-    socket.data.platform = 'web';
+    // Per-connection state, typed by SocketData in @shared. peerId is the
+    // socket id: every socket auto-joins a room named after it, so the relay's
+    // io.to(peerId) reaches exactly this socket.
+    socket.data.peerId = socket.id;
 
     logger.debug({ peerId: socket.data.peerId }, 'peer connected');
 
