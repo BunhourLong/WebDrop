@@ -45,3 +45,11 @@ web-build/
 
 # ---- Misc ----
 .watchmanconfig.local
+
+# ---- Local AI skill notes ----
+/SKILL.md
+/CLAUDE.md
+/AGENTS.md
+/GOAL.md
+/memory.md
+/DESIGN.md
