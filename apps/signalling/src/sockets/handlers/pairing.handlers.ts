@@ -69,6 +69,9 @@ export function registerPairingHandlers(io: AppServer, socket: AppSocket): void 
 
       ack(ok(joined));
     } catch (error) {
+      if (error instanceof roomService.RoomError) {
+        return ack(fail(error.code, error.message));
+      }
       logger.error({ err: error }, 'pairing:redeem-pin failed');
       ack(fail('INTERNAL', 'Could not redeem PIN'));
     }

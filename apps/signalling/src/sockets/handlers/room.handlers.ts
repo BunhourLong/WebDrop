@@ -29,6 +29,9 @@ export function registerRoomHandlers(io: AppServer, socket: AppSocket): void {
       void socket.join(result.room.roomId);
       ack(ok(result));
     } catch (error) {
+      if (error instanceof roomService.RoomError) {
+        return ack(fail(error.code, error.message));
+      }
       logger.error({ err: error }, 'room:create failed');
       ack(fail('INTERNAL', 'Could not create room'));
     }
@@ -57,8 +60,11 @@ export function registerRoomHandlers(io: AppServer, socket: AppSocket): void {
 
       ack(ok(result));
     } catch (error) {
+      if (error instanceof roomService.RoomError) {
+        return ack(fail(error.code, error.message));
+      }
       logger.error({ err: error }, 'room:join failed');
-      ack(fail('ROOM_NOT_FOUND', 'Could not join room'));
+      ack(fail('INTERNAL', 'Could not join room'));
     }
   });
 
@@ -78,8 +84,11 @@ export function registerRoomHandlers(io: AppServer, socket: AppSocket): void {
 
       ack(ok(null));
     } catch (error) {
+      if (error instanceof roomService.RoomError) {
+        return ack(fail(error.code, error.message));
+      }
       logger.error({ err: error }, 'room:leave failed');
-      ack(fail('NOT_IN_ROOM', 'Could not leave room'));
+      ack(fail('INTERNAL', 'Could not leave room'));
     }
   });
 }

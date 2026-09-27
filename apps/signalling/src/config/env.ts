@@ -24,6 +24,8 @@ const envSchema = z.object({
     ),
   /** How long a pairing PIN stays redeemable, in milliseconds. */
   PIN_TTL_MS: z.coerce.number().int().positive().default(120_000),
+  /** Max devices in one room (REQ-24 needs at least 10). */
+  MAX_ROOM_PEERS: z.coerce.number().int().positive().default(20),
 });
 
 export type Env = z.infer<typeof envSchema>;
