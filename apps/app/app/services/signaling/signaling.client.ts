@@ -1,13 +1,17 @@
 /**
- * socket.io-client wrapper.
+ * socket.io-client wrapper. The only client module that imports socket.io.
  *
  * The event names and payload types come from @shared — the same module the
  * server's handlers import — so a contract change breaks both sides at compile
  * time instead of at runtime.
  *
- * Stub: signatures are final, bodies are not implemented.
+ * Every call resolves with the ack's data, or rejects with a SignallingError
+ * carrying the server's error code. Server pushes (`room:peers`, `signal:*`)
+ * are read with `client.socket.on(...)`.
  */
+import { io, type Socket } from 'socket.io-client';
 import type {
+  Ack,
   AnswerPayload,
   ClientToServerEvents,
   CreatePinPayload,
@@ -18,35 +22,13 @@ import type {
   RedeemPinPayload,
   RoomJoinedPayload,
   ServerToClientEvents,
+  SocketErrorCode,
 } from '@shared/events';
 
-/**
- * Structural type for the socket.io-client Socket, so this file compiles
- * before the dependency is added.
- *
- * Stub — install with:
- *   npm i -w @webdrop/app socket.io-client
- * then swap this interface for:
- *   import { io, type Socket } from 'socket.io-client';
- *   type SignallingSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
- */
-export interface SignallingSocket {
-  connected: boolean;
-  connect(): void;
-  disconnect(): void;
-  emit<E extends keyof ClientToServerEvents>(
-    event: E,
-    ...args: Parameters<ClientToServerEvents[E]>
-  ): void;
-  on<E extends keyof ServerToClientEvents>(
-    event: E,
-    listener: ServerToClientEvents[E],
-  ): void;
-  off<E extends keyof ServerToClientEvents>(
-    event: E,
-    listener?: ServerToClientEvents[E],
-  ): void;
-}
+export type SignallingSocket = Socket<
+  ServerToClientEvents,
+  ClientToServerEvents
+>;
 
 export interface SignallingClientOptions {
   url: string;
@@ -54,7 +36,7 @@ export interface SignallingClientOptions {
 }
 
 export interface SignallingClient {
-  socket: SignallingSocket | null;
+  socket: SignallingSocket;
   connect(): void;
   disconnect(): void;
 
@@ -71,8 +53,94 @@ export interface SignallingClient {
   sendIceCandidate(payload: IcePayload): Promise<void>;
 }
 
+/** An `ok: false` ack from the server. */
+export class SignallingError extends Error {
+  constructor(
+    readonly code: SocketErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Emits are buffered while offline; don't let a call hang forever. */
+const ACK_TIMEOUT_MS = 10_000;
+
+type Event = keyof ClientToServerEvents;
+type AckData<E extends Event> =
+  Parameters<Parameters<ClientToServerEvents[E]>[1]>[0] extends Ack<infer T>
+    ? T
+    : never;
+
 export function createSignallingClient(
-  _options: SignallingClientOptions,
+  options: SignallingClientOptions,
 ): SignallingClient {
-  throw new Error('signaling.client: not implemented');
+  const socket: SignallingSocket = io(options.url, {
+    autoConnect: options.autoConnect ?? true,
+  });
+
+  /** The last join, re-sent on every (re)connect: a new socket is a new peer. */
+  let joined: JoinRoomPayload | null = null;
+
+  async function request<E extends Event>(
+    event: E,
+    payload: Parameters<ClientToServerEvents[E]>[0],
+  ): Promise<AckData<E>> {
+    // socket.io's types can't resolve a generic event; the signature above
+    // keeps callers checked against the contract.
+    const result: Ack<AckData<E>> = await (socket as Socket)
+      .timeout(ACK_TIMEOUT_MS)
+      .emitWithAck(event, payload);
+    if (!result.ok) {
+      throw new SignallingError(result.error.code, result.error.message);
+    }
+    return result.data;
+  }
+
+  // A join made while offline is flushed right before this fires, so it may
+  // be sent twice; the server treats a repeat join as a no-op.
+  socket.on('connect', () => {
+    if (!joined) return;
+    request('room:join', joined).catch((error) =>
+      console.warn('signalling: rejoin failed', error),
+    );
+  });
+
+  return {
+    socket,
+    connect() {
+      socket.connect();
+    },
+    disconnect() {
+      socket.disconnect();
+    },
+
+    joinRoom(payload) {
+      joined = payload;
+      return request('room:join', payload);
+    },
+    async leaveRoom() {
+      joined = null;
+      await request('room:leave', {});
+    },
+    async rename(label) {
+      await request('room:rename', { label });
+      if (joined) joined = { ...joined, label };
+    },
+
+    createPin: (payload) => request('pairing:create-pin', payload),
+    async redeemPin(payload) {
+      await request('pairing:redeem-pin', payload);
+    },
+
+    async sendOffer(payload) {
+      await request('signal:offer', payload);
+    },
+    async sendAnswer(payload) {
+      await request('signal:answer', payload);
+    },
+    async sendIceCandidate(payload) {
+      await request('signal:ice-candidate', payload);
+    },
+  };
 }
