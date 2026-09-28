@@ -125,7 +125,6 @@ grep -rn "npm i -w" apps/app/app
 
 | Dependency | Needed by | |
 |---|---|---|
-| `socket.io-client` | `services/signaling/signaling.client.ts` | JS only |
 | `@supabase/supabase-js` | `services/supabase/client.ts` | JS only |
 | `react-native-webrtc` | `services/webrtc/peer.native.ts` | **native** — rebuild after |
 | `react-native-mmkv` | `services/storage/storage.native.ts` | **native** — rebuild after |

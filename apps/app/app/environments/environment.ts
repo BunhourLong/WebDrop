@@ -8,7 +8,7 @@
 export const environment = {
   SUPABASE_URL: '',
   SUPABASE_ANON_KEY: '',
-  SIGNALLING_URL: '',
+  SIGNALLING_URL: 'https://webdrop-tmzh.onrender.com',
 } as const;
 
 export type Environment = typeof environment;

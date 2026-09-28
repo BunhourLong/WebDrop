@@ -22,6 +22,7 @@
     "react-native": "0.87.1",
     "react-native-safe-area-context": "^5.5.2",
     "react-native-web": "^0.21.2",
+    "socket.io-client": "^4.8.4",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

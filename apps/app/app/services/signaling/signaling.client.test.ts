@@ -1,0 +1,63 @@
+import { SCHEMA_VERSION } from '@shared/events';
+import {
+  createSignallingClient,
+  SignallingError,
+} from './signaling.client';
+
+const mockHandlers: Record<string, () => void> = {};
+const mockSocket = {
+  on: (event: string, handler: () => void) => {
+    mockHandlers[event] = handler;
+  },
+  timeout: () => mockSocket,
+  emitWithAck: jest.fn(),
+};
+jest.mock('socket.io-client', () => ({ io: () => mockSocket }));
+
+const join = {
+  schemaVersion: SCHEMA_VERSION,
+  deviceUuid: '3b241101-e2bb-4255-8caf-4136c566a962',
+  label: 'Pixel',
+  platform: 'android',
+  clientKind: 'Android app',
+} as const;
+
+beforeEach(() => {
+  mockSocket.emitWithAck.mockReset();
+  mockSocket.emitWithAck.mockResolvedValue({ ok: true, data: null });
+});
+
+test('unwraps ok acks and throws the code of failed ones', async () => {
+  const client = createSignallingClient({ url: 'http://test' });
+  const joined = { roomKey: 'k', peers: [], self: {} };
+  mockSocket.emitWithAck.mockResolvedValueOnce({ ok: true, data: joined });
+  await expect(client.joinRoom(join)).resolves.toBe(joined);
+
+  mockSocket.emitWithAck.mockResolvedValueOnce({
+    ok: false,
+    error: { code: 'NOT_IN_ROOM', message: 'nope' },
+  });
+  const failed = client.redeemPin({ pin: '123456' });
+  await expect(failed).rejects.toBeInstanceOf(SignallingError);
+  await expect(failed).rejects.toMatchObject({ code: 'NOT_IN_ROOM' });
+});
+
+test('re-joins with the latest label on connect, until it leaves', async () => {
+  const client = createSignallingClient({ url: 'http://test' });
+  mockHandlers.connect();
+  expect(mockSocket.emitWithAck).not.toHaveBeenCalled();
+
+  await client.joinRoom(join);
+  await client.rename('Tablet');
+  mockSocket.emitWithAck.mockClear();
+  mockHandlers.connect();
+  expect(mockSocket.emitWithAck).toHaveBeenCalledWith('room:join', {
+    ...join,
+    label: 'Tablet',
+  });
+
+  await client.leaveRoom();
+  mockSocket.emitWithAck.mockClear();
+  mockHandlers.connect();
+  expect(mockSocket.emitWithAck).not.toHaveBeenCalled();
+});
