@@ -3,39 +3,27 @@
  * Imported as `import { Newsreader, InstrumentSans } from '@customs/customFonts'`.
  *
  * Two families only:
- *   Newsreader      — serif display: screen titles, device names, the big
- *                     numbers (progress %, PIN digits), italic glyph labels.
- *   Instrument Sans — everything else: body, captions, buttons, tab labels.
+ *   Newsreader      — serif display: screen titles, tab/nav labels, device
+ *                     names, the big numbers (progress %, PIN digits), italic
+ *                     glyph labels.
+ *   Instrument Sans — everything else: body, captions, buttons.
  *
  * Both are open-source (SIL OFL) and free to bundle:
  *   https://fonts.google.com/specimen/Newsreader
  *   https://fonts.google.com/specimen/Instrument+Sans
  *
- * ── Android setup (once) ────────────────────────────────────────────────
- * On Android, React Native resolves `fontFamily` by the *file name* of the
- * TTF (without extension), so the constants below are file names, not CSS
- * family names. Ship STATIC ttf files (not the variable ones) at:
- *
- *   apps/app/assets/fonts/
- *     Newsreader-Regular.ttf
- *     Newsreader-Italic.ttf
- *     Newsreader-Medium.ttf
- *     Newsreader-MediumItalic.ttf
- *     Newsreader-SemiBold.ttf
- *     Newsreader-Bold.ttf
- *     InstrumentSans-Regular.ttf
- *     InstrumentSans-Italic.ttf
- *     InstrumentSans-Medium.ttf
- *     InstrumentSans-SemiBold.ttf
- *     InstrumentSans-Bold.ttf
- *
- * then add `assets: ['./assets/fonts']` to apps/app/react-native.config.js
- * and run `npx react-native-asset` from apps/app (copies them into
- * android/app/src/main/assets/fonts). Rebuild the APK afterwards.
+ * ── Where the files live ───────────────────────────────────────────────
+ * The constants below are TTF *file names* (no extension). The static files
+ * are in apps/app/assets/fonts/ (one copy for both platforms):
+ *   - Android: android/app/build.gradle adds apps/app/assets to the APK's
+ *     assets, so they land in assets/fonts/, where RN resolves fontFamily by
+ *     file name. Rebuild the APK after adding a file.
+ *   - Web: index.web.js declares an @font-face per file under the same name.
+ * Adding a weight = drop the .ttf in assets/fonts, add its line to
+ * index.web.js, add a constant here.
  *
  * Do NOT combine these with `fontWeight` / `fontStyle` on Android — the weight
  * is baked into the file. Pick the right constant instead.
- * (Web build, later: map the same names to @font-face in index.web.js.)
  */
 
 /* ── Newsreader (serif display) ───────────────────────────────────────── */
@@ -65,9 +53,9 @@ export const fonts = {
   glyph: NewsreaderItalic,
   /** Default body copy. */
   body: InstrumentSans,
-  /** Subtitles, meta lines, tab labels (inactive). */
+  /** Subtitles, meta lines. */
   bodyMedium: InstrumentSansMedium,
-  /** Buttons, active tab label, section labels. */
+  /** Buttons, section labels. */
   bodySemiBold: InstrumentSansSemiBold,
   /** Rarely needed — bold emphasis inside body text. */
   bodyBold: InstrumentSansBold,

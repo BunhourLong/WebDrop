@@ -79,6 +79,9 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace "com.webdrop"
+    // Ships apps/app/assets/fonts/*.ttf as APK assets/fonts/, where RN looks
+    // fontFamily up by file name. Web loads the same files (index.web.js).
+    sourceSets.main.assets.srcDirs += '../../assets'
     defaultConfig {
         applicationId "com.webdrop"
         minSdkVersion rootProject.ext.minSdkVersion

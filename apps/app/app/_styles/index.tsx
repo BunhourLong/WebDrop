@@ -20,6 +20,7 @@ import {
   Newsreader,
   NewsreaderItalic,
   NewsreaderMedium,
+  NewsreaderSemiBold,
   InstrumentSans,
   InstrumentSansMedium,
   InstrumentSansSemiBold,
@@ -517,11 +518,12 @@ const _styles = StyleSheet.create({
     minHeight: layout.touchTarget,
   },
   tabLabel: {
-    fontFamily: InstrumentSansMedium,
-    fontSize: fontSize.small,
+    // serif, like the screen titles; body size since the serif runs small
+    fontFamily: NewsreaderMedium,
+    fontSize: fontSize.body,
     color: colors.mute,
   },
-  tabLabelActive: { fontFamily: InstrumentSansSemiBold, color: colors.ink },
+  tabLabelActive: { fontFamily: NewsreaderSemiBold, color: colors.ink },
   tabDot: {
     width: 5,
     height: 5,

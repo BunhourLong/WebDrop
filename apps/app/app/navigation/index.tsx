@@ -1,45 +1,43 @@
 /**
- * Root navigation: bottom tabs. Same tree on Android and web — on web
- * react-navigation renders the tab bar with react-native-web.
+ * Root navigation: one tab navigator for both platforms. Android gets the
+ * bubble tab bar at the bottom; web gets a top navbar instead.
  */
-import { Text, View } from 'react-native';
+import { Platform } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import _styles, { colors, hairline } from '@styles';
-import HomeScreen from 'screens/HomeScreen';
+import {
+  createBottomTabNavigator,
+  type BottomTabBarProps,
+} from '@react-navigation/bottom-tabs';
+import { Ionicons } from '@react-native-vector-icons/ionicons/static';
+import BubbleTabBar from 'components/BubbleTabBar';
+import WebNavBar from 'components/WebNavBar';
+import HomeContainer from 'screens/Home/HomeContainer';
 
 const Tab = createBottomTabNavigator();
 
-type TabState = { focused: boolean; children?: string };
+const isWeb = Platform.OS === 'web';
+const TabBar = isWeb ? WebNavBar : BubbleTabBar;
+const renderTabBar = (props: BottomTabBarProps) => <TabBar {...props} />;
 
-function TabDot({ focused }: TabState) {
-  return <View style={[_styles.tabDot, focused && _styles.tabDotActive]} />;
-}
-
-function TabLabel({ focused, children }: TabState) {
-  return (
-    <Text style={[_styles.tabLabel, focused && _styles.tabLabelActive]}>
-      {children}
-    </Text>
-  );
+function HomeIcon({ color, size }: { color: string; size: number }) {
+  return <Ionicons name="home" color={color} size={size} />;
 }
 
 export default function Navigation() {
   return (
     <NavigationContainer>
       <Tab.Navigator
+        tabBar={renderTabBar}
         screenOptions={{
           headerShown: false,
-          tabBarStyle: {
-            backgroundColor: colors.paper,
-            borderTopColor: colors.hairline,
-            borderTopWidth: hairline,
-          },
-          tabBarIcon: TabDot,
-          tabBarLabel: TabLabel,
+          tabBarPosition: isWeb ? 'top' : 'bottom',
         }}
       >
-        <Tab.Screen name="Home" component={HomeScreen} />
+        <Tab.Screen
+          name="Home"
+          component={HomeContainer}
+          options={{ tabBarIcon: HomeIcon }}
+        />
       </Tab.Navigator>
     </NavigationContainer>
   );

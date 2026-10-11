@@ -30,6 +30,15 @@ config.resolver.nodeModulesPaths = [
 // can't shadow the hoisted copy (avoids duplicate React / duplicate renderer).
 config.resolver.disableHierarchicalLookup = true;
 
+// @react-native-vector-icons/common has an optional `require('expo-font')` for
+// runtime font loading. We don't use it (fonts are bundled on Android, and
+// @font-face'd in index.web.js), and its expo-modules-core dep can't resolve
+// here, so it resolves to an empty module.
+config.resolver.resolveRequest = (context, moduleName, platform) =>
+  moduleName === 'expo-font'
+    ? { type: 'empty' }
+    : context.resolveRequest(context, moduleName, platform);
+
 // --- RN 0.87 / Expo SDK 57 compatibility shim -------------------------------
 // @expo/metro-config@57 targets RN 0.86 and calls
 // `require('react-native/rn-get-polyfills')()`. RN 0.87 deleted that file and
@@ -39,5 +48,8 @@ config.resolver.disableHierarchicalLookup = true;
 // restores stock behaviour rather than inventing any. Remove once the Expo SDK
 // officially supports RN 0.87.
 config.serializer.getPolyfills = () => require('@react-native/js-polyfills')();
+// Same story for images: RN 0.87 dropped @react-native/assets-registry, which
+// Expo still points at, so every bundled .png fails to resolve on Android.
+config.transformer.assetRegistryPath = 'react-native/asset-registry';
 
 module.exports = config;
