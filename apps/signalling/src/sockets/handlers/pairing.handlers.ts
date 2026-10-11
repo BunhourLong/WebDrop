@@ -17,16 +17,13 @@ export function registerPairingHandlers(io: AppServer, socket: AppSocket): void 
     const input = parsePayload(createPinPayloadSchema, payload, ack);
     if (!input) return;
 
-    if (!roomService.isPeerInRoom(input.roomId, socket.data.peerId)) {
-      ack(fail('NOT_IN_ROOM', 'Only a room member can issue a PIN'));
-      return;
-    }
-
     try {
-      const issued = pairingService.issuePin(input.roomId);
-      socket.emit(EVENTS.pairing.pinIssued, issued);
-      ack(ok(issued));
+      // The PIN goes to the sender only; the target is notified in 2.3.
+      ack(ok(pairingService.issuePin(socket.data.peerId, input.to)));
     } catch (error) {
+      if (error instanceof roomService.RoomError) {
+        return ack(fail(error.code, error.message));
+      }
       logger.error({ err: error }, 'pairing:create-pin failed');
       ack(fail('INTERNAL', 'Could not issue PIN'));
     }
@@ -38,23 +35,29 @@ export function registerPairingHandlers(io: AppServer, socket: AppSocket): void 
 
     try {
       // Single use: redeem consumes the PIN.
-      const result = pairingService.redeemPin(input.pin);
+      const result = pairingService.redeemPin(
+        input.from,
+        socket.data.peerId,
+        input.pin,
+      );
 
       if (!result.ok) {
         ack(
-          fail(
-            result.reason,
-            result.reason === 'PIN_EXPIRED'
-              ? 'That PIN has expired'
-              : 'That PIN is not valid',
-          ),
+          result.reason === 'PIN_EXPIRED'
+            ? fail(result.reason, 'That PIN has expired')
+            : fail(result.reason, 'That PIN is not valid', {
+                attemptsLeft: result.attemptsLeft,
+              }),
         );
         return;
       }
 
-      // Rooms come from the network now; pairing notifies both sides in 2.3.
+      // Both sides get pairing:paired in 2.3.
       ack(ok(null));
     } catch (error) {
+      if (error instanceof roomService.RoomError) {
+        return ack(fail(error.code, error.message));
+      }
       logger.error({ err: error }, 'pairing:redeem-pin failed');
       ack(fail('INTERNAL', 'Could not redeem PIN'));
     }

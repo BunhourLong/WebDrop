@@ -9,8 +9,12 @@ export function ok<T>(data: T): Ack<T> {
   return { ok: true, data };
 }
 
-export function fail(code: SocketErrorCode, message: string): Ack<never> {
-  return { ok: false, error: { code, message } };
+export function fail(
+  code: SocketErrorCode,
+  message: string,
+  extra?: Pick<SocketError, 'attemptsLeft'>,
+): Ack<never> {
+  return { ok: false, error: { code, message, ...extra } };
 }
 
 export function toSocketError(
