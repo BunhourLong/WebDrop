@@ -6,7 +6,8 @@ relay.
 
 An npm-workspaces monorepo. The client is a **bare React Native CLI** app (not
 Expo managed); Expo is present only as build tooling so `react-native-web` works
-without a hand-rolled webpack config. There is no iOS target.
+without a hand-rolled webpack config. Android and web are the targets;
+`apps/app/ios` is kept so the team can also test on iPhone.
 
 > **Status: scaffold.** The structure, the socket contract and every type
 > signature are in place and typecheck; most function bodies are stubs that
@@ -34,6 +35,7 @@ client and the server together instead of failing at runtime.
 | Node | >= 22.11 |
 | JDK | 21 |
 | Android SDK | platform 37, build-tools 37.0.0, NDK 27.1.12297006 |
+| iOS (optional) | Xcode + CocoaPods; then `cd apps/app/ios && pod install` |
 
 ## Setup
 
@@ -54,6 +56,7 @@ Run from the repo root:
 |---|---|
 | `npm start` | Metro, for Android |
 | `npm run android` | build + install the debug APK |
+| `npm run ios` | build + run on the iOS simulator (after `pod install`) |
 | `npm run web` | `expo start --web` |
 | `npm run signalling` | signalling server, watch mode (`:4000`) |
 | `npm run signalling:start` | signalling server, once |

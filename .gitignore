@@ -53,3 +53,10 @@ web-build/
 /GOAL.md
 /memory.md
 /DESIGN.md
+
+# ---- iOS (the ios/ project is committed; these are generated) ----
+# `**/` so they match apps/app/ios too (a mid-path `/` anchors to the root).
+**/ios/Pods/
+**/ios/build/
+xcuserdata/
+.xcode.env.local

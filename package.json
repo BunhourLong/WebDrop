@@ -9,6 +9,7 @@
   "scripts": {
     "start": "npm run start --workspace @webdrop/app",
     "android": "npm run android --workspace @webdrop/app",
+    "ios": "npm run ios --workspace @webdrop/app",
     "web": "npm run web --workspace @webdrop/app",
     "signalling": "npm run dev --workspace @webdrop/signalling",
     "signalling:start": "npm run start --workspace @webdrop/signalling",

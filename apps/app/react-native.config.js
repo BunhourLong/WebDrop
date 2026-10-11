@@ -12,7 +12,8 @@
  * Without that wiring the Android build fails with:
  *   Plugin with id 'expo-module-gradle-plugin' not found.
  *
- * We do not want Expo's native runtime, so exclude it from Android autolinking.
+ * We do not want Expo's native runtime, so exclude it from autolinking (the
+ * same applies to its iOS pod).
  * Remove this once an Expo SDK supports RN 0.87 and install-expo-modules runs.
  */
 module.exports = {
@@ -20,6 +21,7 @@ module.exports = {
     expo: {
       platforms: {
         android: null,
+        ios: null,
       },
     },
   },

@@ -26,13 +26,19 @@
  * is baked into the file. Pick the right constant instead.
  */
 
+import { Platform } from 'react-native';
+
 /* ── Newsreader (serif display) ───────────────────────────────────────── */
-export const Newsreader = 'Newsreader-Regular';
-export const NewsreaderItalic = 'Newsreader-Italic';
-export const NewsreaderMedium = 'Newsreader-Medium';
-export const NewsreaderMediumItalic = 'Newsreader-MediumItalic';
-export const NewsreaderSemiBold = 'Newsreader-SemiBold';
-export const NewsreaderBold = 'Newsreader-Bold';
+// iOS looks fonts up by PostScript name, which for these
+// Newsreader files is `Newsreader16pt16pt-*`, not the file name.
+const newsreader = (style: string) =>
+  Platform.OS === 'ios' ? `Newsreader16pt16pt-${style}` : `Newsreader-${style}`;
+export const Newsreader = newsreader('Regular');
+export const NewsreaderItalic = newsreader('Italic');
+export const NewsreaderMedium = newsreader('Medium');
+export const NewsreaderMediumItalic = newsreader('MediumItalic');
+export const NewsreaderSemiBold = newsreader('SemiBold');
+export const NewsreaderBold = newsreader('Bold');
 
 /* ── Instrument Sans (body) ───────────────────────────────────────────── */
 export const InstrumentSans = 'InstrumentSans-Regular';
