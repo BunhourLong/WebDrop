@@ -1,21 +1,12 @@
 /**
- * Web storage — backed by window.localStorage. No dependency needed.
- *
- * Stub.
+ * Web storage — backed by window.localStorage. Synchronous and memory-backed by
+ * the browser, so it's the fastest fit for small keys; no dependency needed.
  */
 import type { Storage } from '@webdrop/client';
 
 export const storage: Storage = {
-  getString: () => {
-    throw new Error('services/storage: not implemented');
-  },
-  set: () => {
-    throw new Error('services/storage: not implemented');
-  },
-  delete: () => {
-    throw new Error('services/storage: not implemented');
-  },
-  clearAll: () => {
-    throw new Error('services/storage: not implemented');
-  },
+  getString: key => localStorage.getItem(key) ?? undefined,
+  set: (key, value) => localStorage.setItem(key, value),
+  delete: key => localStorage.removeItem(key),
+  clearAll: () => localStorage.clear(),
 };
