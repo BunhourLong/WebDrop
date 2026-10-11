@@ -173,10 +173,10 @@ grep -rn "npm i -w" apps
 |---|---|---|
 | `@supabase/supabase-js` | `apps/app` `services/supabase/client.ts` | JS only |
 | `react-native-webrtc` | `apps/app` `services/webrtc/peer.ts` | **native** — rebuild after |
-| `react-native-mmkv` | `apps/app` `services/storage/storage.ts` | **native** — rebuild after |
 
-The web stubs (`apps/web/src/services/peer.ts`, `storage.ts`) need no
-dependency: the browser has `RTCPeerConnection` and `localStorage`.
+The web stub (`apps/web/src/services/peer.ts`) needs no dependency: the
+browser has `RTCPeerConnection`. Storage is implemented on both apps (MMKV v4 +
+`react-native-nitro-modules` on native, `localStorage` on web).
 
 The signalling handlers are **not** stubbed — the room/PIN/relay flow is wired
 end to end and calls into the stubbed services.

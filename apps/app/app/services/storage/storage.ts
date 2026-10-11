@@ -1,26 +1,17 @@
 /**
- * Android + iOS storage — backed by MMKV.
- *
- * Stub — install with:
- *   npm i -w @webdrop/app react-native-mmkv
- * then re-run the Android build (native module, needs linking).
- *
- *   import { MMKV } from 'react-native-mmkv';
- *   const mmkv = new MMKV({ id: 'webdrop' });
+ * Android + iOS storage — backed by MMKV (v4, Nitro). Synchronous, so boot can
+ * read it before the first render. Native: rebuild after installing.
  */
+import { createMMKV } from 'react-native-mmkv';
 import type { Storage } from '@webdrop/client';
 
+const mmkv = createMMKV({ id: 'webdrop' });
+
 export const storage: Storage = {
-  getString: () => {
-    throw new Error('storage: not implemented');
+  getString: key => mmkv.getString(key),
+  set: (key, value) => mmkv.set(key, value),
+  delete: key => {
+    mmkv.remove(key);
   },
-  set: () => {
-    throw new Error('storage: not implemented');
-  },
-  delete: () => {
-    throw new Error('storage: not implemented');
-  },
-  clearAll: () => {
-    throw new Error('storage: not implemented');
-  },
+  clearAll: () => mmkv.clearAll(),
 };
