@@ -18,21 +18,28 @@
  *   - Android: android/app/build.gradle adds apps/app/assets to the APK's
  *     assets, so they land in assets/fonts/, where RN resolves fontFamily by
  *     file name. Rebuild the APK after adding a file.
- *   - Web: index.web.js declares an @font-face per file under the same name.
- * Adding a weight = drop the .ttf in assets/fonts, add its line to
- * index.web.js, add a constant here.
+ *   - iOS: an Xcode folder reference copies them in; Info.plist UIAppFonts
+ *     lists each file.
+ * Adding a weight = drop the .ttf in assets/fonts, add it to UIAppFonts, add
+ * a constant here. (apps/web loads the same families from Google Fonts.)
  *
  * Do NOT combine these with `fontWeight` / `fontStyle` on Android — the weight
  * is baked into the file. Pick the right constant instead.
  */
 
+import { Platform } from 'react-native';
+
 /* ── Newsreader (serif display) ───────────────────────────────────────── */
-export const Newsreader = 'Newsreader-Regular';
-export const NewsreaderItalic = 'Newsreader-Italic';
-export const NewsreaderMedium = 'Newsreader-Medium';
-export const NewsreaderMediumItalic = 'Newsreader-MediumItalic';
-export const NewsreaderSemiBold = 'Newsreader-SemiBold';
-export const NewsreaderBold = 'Newsreader-Bold';
+// iOS looks fonts up by PostScript name, which for these
+// Newsreader files is `Newsreader16pt16pt-*`, not the file name.
+const newsreader = (style: string) =>
+  Platform.OS === 'ios' ? `Newsreader16pt16pt-${style}` : `Newsreader-${style}`;
+export const Newsreader = newsreader('Regular');
+export const NewsreaderItalic = newsreader('Italic');
+export const NewsreaderMedium = newsreader('Medium');
+export const NewsreaderMediumItalic = newsreader('MediumItalic');
+export const NewsreaderSemiBold = newsreader('SemiBold');
+export const NewsreaderBold = newsreader('Bold');
 
 /* ── Instrument Sans (body) ───────────────────────────────────────────── */
 export const InstrumentSans = 'InstrumentSans-Regular';

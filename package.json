@@ -9,19 +9,17 @@
   "scripts": {
     "start": "npm run start --workspace @webdrop/app",
     "android": "npm run android --workspace @webdrop/app",
-    "web": "npm run web --workspace @webdrop/app",
+    "ios": "npm run ios --workspace @webdrop/app",
+    "web": "npm run dev --workspace @webdrop/web",
+    "web:build": "npm run build --workspace @webdrop/web",
     "signalling": "npm run dev --workspace @webdrop/signalling",
     "signalling:start": "npm run start --workspace @webdrop/signalling",
     "lint": "npm run lint --workspace @webdrop/app",
-    "test": "npm run test --workspace @webdrop/app",
+    "test": "npm run test --workspaces --if-present",
     "test:signalling": "npm run test --workspace @webdrop/signalling",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "postinstall": "patch-package"
+    "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "engines": {
-    "node": ">= 22.11.0"
-  },
-  "devDependencies": {
-    "patch-package": "^8.0.1"
+    "node": ">= 22.12.0"
   }
 }

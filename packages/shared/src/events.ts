@@ -1,9 +1,10 @@
 /**
  * The socket contract — the single source of truth for every message that
- * crosses the wire between apps/app and apps/signalling.
+ * crosses the wire between the clients (apps/app, apps/web) and
+ * apps/signalling.
  *
  * Both sides import from here:
- *   - apps/app        -> app/services/signaling/signaling.client.ts
+ *   - clients         -> packages/client/src/signaling.client.ts
  *   - apps/signalling -> src/sockets/handlers/*.handlers.ts
  *
  * Every payload has a zod schema. Handlers validate with the schema; the

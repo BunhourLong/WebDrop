@@ -1,9 +1,10 @@
 /**
- * socket.io-client wrapper. The only client module that imports socket.io.
+ * socket.io-client wrapper, shared by apps/app and apps/web. The only client
+ * module that imports socket.io.
  *
- * The event names and payload types come from @shared — the same module the
- * server's handlers import — so a contract change breaks both sides at compile
- * time instead of at runtime.
+ * The event names and payload types come from @webdrop/shared — the module
+ * the server's handlers import — so a contract change breaks both sides at
+ * compile time instead of at runtime.
  *
  * Every call resolves with the ack's data, or rejects with a SignallingError
  * carrying the server's error code. Server pushes (`room:peers`, `signal:*`)
@@ -23,7 +24,7 @@ import type {
   RoomJoinedPayload,
   ServerToClientEvents,
   SocketErrorCode,
-} from '@shared/events';
+} from '@webdrop/shared';
 
 export type SignallingSocket = Socket<
   ServerToClientEvents,
