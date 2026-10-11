@@ -71,7 +71,8 @@ app/                 source
   customs/           font + text customisation  -> @customs/*
   environments/      env constants              -> @environments/*
   navigation/        bottom tabs (react-navigation), same on Android + web
-  components/  screens/
+  screens/<Name>/    <Name>Container.tsx (params, data, effects) renders <Name>Screen.tsx (props only)
+  components/        BubbleTabBar (Android, bottom) / WebNavBar (web, top)
   store/  hooks/  lib/  types/  constants/
   services/
     signaling/       socket.io-client wrapper
@@ -136,8 +137,8 @@ end to end and calls into the stubbed services.
 ## Known issue: React Native 0.87 vs Expo SDK
 
 No published Expo SDK targets RN 0.87 yet (SDK 57 targets RN 0.86.3), so
-`npx install-expo-modules` cannot run. Two consequences, both deliberate and
-both marked in-file:
+`npx install-expo-modules` cannot run. The consequences are deliberate and
+marked in-file:
 
 - **`patches/react-native+0.87.1.patch`** restores `react-native/rn-get-polyfills`,
   which RN 0.87 removed and `@expo/metro-config@57` still requires. It re-exports
@@ -146,10 +147,17 @@ both marked in-file:
 - **`apps/app/react-native.config.js`** excludes `expo` from Android
   autolinking. Expo is build tooling here; linking its native module would need
   `expo-module-gradle-plugin`, which only `install-expo-modules` installs.
+- **`assetRegistryPath`** in `apps/app/metro.config.js` points images at
+  `react-native/asset-registry`. RN 0.87 dropped `@react-native/assets-registry`,
+  which Expo still uses, so any bundled `.png` failed to resolve on Android.
+
+Separately (monorepo, not RN 0.87): Expo's Metro serves from the repo root, so
+`MainApplication.kt` sets `jsMainModulePath = "apps/app/index"`, the same URL
+`expo start --web` uses. Keep it.
 
 When an Expo SDK supports RN 0.87: run `npx install-expo-modules`, then delete
-the patch, the `postinstall` hook, the `getPolyfills` shim in
-`apps/app/metro.config.js`, and `apps/app/react-native.config.js`.
+the patch, the `postinstall` hook, the `getPolyfills` and `assetRegistryPath`
+shims in `apps/app/metro.config.js`, and `apps/app/react-native.config.js`.
 
 ## Environment
 
