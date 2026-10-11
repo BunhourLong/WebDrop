@@ -18,14 +18,14 @@ import { z } from 'zod';
 /* -------------------------------------------------------------------------- */
 
 /** Bump when the contract changes; room:join rejects any other version. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Server-derived hash of the client's network — never the raw IP. */
 export const roomIdSchema = z.string().min(1).max(64);
 /** The socket id — the relay address. */
 export const peerIdSchema = z.string().min(1).max(64);
-/** 6-digit pairing PIN, generated server-side with node:crypto. */
-export const pinSchema = z.string().regex(/^\d{6}$/, 'PIN must be 6 digits');
+/** 4-digit pairing PIN, generated server-side with node:crypto. */
+export const pinSchema = z.string().regex(/^\d{4}$/, 'PIN must be 4 digits');
 /** The OS, which picks the icon. */
 export const platformSchema = z.enum([
   'android',
@@ -94,6 +94,8 @@ export const socketErrorCodeSchema = z.enum(SOCKET_ERROR_CODES);
 export const socketErrorSchema = z.object({
   code: socketErrorCodeSchema,
   message: z.string(),
+  /** On PIN_INVALID: wrong tries left before the PIN is dropped. */
+  attemptsLeft: z.number().int().min(0).optional(),
 });
 
 export type SocketErrorCode = z.infer<typeof socketErrorCodeSchema>;
@@ -122,12 +124,19 @@ export const renamePayloadSchema = z.object({
   label: labelSchema,
 });
 
+/** Sent by the peer that will show the PIN; `to` is who must type it. */
 export const createPinPayloadSchema = z.object({
-  roomId: roomIdSchema,
+  to: peerIdSchema,
 });
 
 export const redeemPinPayloadSchema = z.object({
+  from: peerIdSchema,
   pin: pinSchema,
+});
+
+/** Either side: the sender cancels, the receiver declines. */
+export const cancelPairingPayloadSchema = z.object({
+  peer: peerIdSchema,
 });
 
 /** Relayed verbatim to `to`; the server never inspects the SDP. */
@@ -154,6 +163,7 @@ export type LeaveRoomPayload = z.infer<typeof leaveRoomPayloadSchema>;
 export type RenamePayload = z.infer<typeof renamePayloadSchema>;
 export type CreatePinPayload = z.infer<typeof createPinPayloadSchema>;
 export type RedeemPinPayload = z.infer<typeof redeemPinPayloadSchema>;
+export type CancelPairingPayload = z.infer<typeof cancelPairingPayloadSchema>;
 export type OfferPayload = z.infer<typeof offerPayloadSchema>;
 export type AnswerPayload = z.infer<typeof answerPayloadSchema>;
 export type IcePayload = z.infer<typeof icePayloadSchema>;
@@ -166,10 +176,26 @@ export const roomJoinedPayloadSchema = roomStateSchema.extend({
   self: peerSchema,
 });
 
+/** The create-pin ack, to the sender only (CO-2). */
 export const pinIssuedPayloadSchema = z.object({
   pin: pinSchema,
-  roomId: roomIdSchema,
   expiresAt: z.number().int(),
+});
+
+/** To the receiver: `from` wants to pair. Never carries the PIN. */
+export const pairingRequestPayloadSchema = z.object({
+  from: peerIdSchema,
+});
+
+/** To both sides once the PIN matched (CO-3). */
+export const pairedPayloadSchema = z.object({
+  peer: peerIdSchema,
+});
+
+/** To the other side when a pairing ends without a match. */
+export const pairingFailedPayloadSchema = z.object({
+  peer: peerIdSchema,
+  reason: z.enum(['expired', 'attempts', 'cancelled', 'left']),
 });
 
 /** Same shape as the outbound relay, but addressed by `from`. */
@@ -193,6 +219,9 @@ export const incomingIcePayloadSchema = z.object({
 
 export type RoomJoinedPayload = z.infer<typeof roomJoinedPayloadSchema>;
 export type PinIssuedPayload = z.infer<typeof pinIssuedPayloadSchema>;
+export type PairingRequestPayload = z.infer<typeof pairingRequestPayloadSchema>;
+export type PairedPayload = z.infer<typeof pairedPayloadSchema>;
+export type PairingFailedPayload = z.infer<typeof pairingFailedPayloadSchema>;
 export type IncomingOfferPayload = z.infer<typeof incomingOfferPayloadSchema>;
 export type IncomingAnswerPayload = z.infer<typeof incomingAnswerPayloadSchema>;
 export type IncomingIcePayload = z.infer<typeof incomingIcePayloadSchema>;
@@ -211,8 +240,10 @@ export const EVENTS = {
   pairing: {
     createPin: 'pairing:create-pin',
     redeemPin: 'pairing:redeem-pin',
-    pinIssued: 'pairing:pin-issued',
-    pinExpired: 'pairing:pin-expired',
+    cancel: 'pairing:cancel',
+    request: 'pairing:request',
+    paired: 'pairing:paired',
+    failed: 'pairing:failed',
   },
   signal: {
     offer: 'signal:offer',
@@ -233,6 +264,7 @@ export interface ClientToServerEvents {
 
   'pairing:create-pin': (payload: CreatePinPayload, ack: AckFn<PinIssuedPayload>) => void;
   'pairing:redeem-pin': (payload: RedeemPinPayload, ack: AckFn<null>) => void;
+  'pairing:cancel': (payload: CancelPairingPayload, ack: AckFn<null>) => void;
 
   'signal:offer': (payload: OfferPayload, ack: AckFn<null>) => void;
   'signal:answer': (payload: AnswerPayload, ack: AckFn<null>) => void;
@@ -243,8 +275,9 @@ export interface ServerToClientEvents {
   /** The full list, pushed to the whole room on every join/leave/rename. */
   'room:peers': (payload: RoomState) => void;
 
-  'pairing:pin-issued': (payload: PinIssuedPayload) => void;
-  'pairing:pin-expired': (payload: Pick<PinIssuedPayload, 'pin' | 'roomId'>) => void;
+  'pairing:request': (payload: PairingRequestPayload) => void;
+  'pairing:paired': (payload: PairedPayload) => void;
+  'pairing:failed': (payload: PairingFailedPayload) => void;
 
   'signal:offer': (payload: IncomingOfferPayload) => void;
   'signal:answer': (payload: IncomingAnswerPayload) => void;
