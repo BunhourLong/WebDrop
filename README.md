@@ -70,7 +70,8 @@ app/                 source
   boot/              bootstrap / providers      -> @boot/*
   customs/           font + text customisation  -> @customs/*
   environments/      env constants              -> @environments/*
-  components/  navigation/  screens/
+  navigation/        bottom tabs (react-navigation), same on Android + web
+  components/  screens/
   store/  hooks/  lib/  types/  constants/
   services/
     signaling/       socket.io-client wrapper
