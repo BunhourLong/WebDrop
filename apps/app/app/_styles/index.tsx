@@ -680,6 +680,7 @@ const _styles = StyleSheet.create({
     minHeight: layout.touchTarget,
   },
   inputFocused: { borderBottomColor: colors.accent },
+  inputInRow: { marginHorizontal: 0 }, // inside a list row, which pads itself
   inputError: { borderBottomColor: colors.accent },
   inputHelper: {
     fontFamily: InstrumentSans,

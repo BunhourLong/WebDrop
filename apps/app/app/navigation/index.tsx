@@ -1,8 +1,6 @@
 /**
- * Root navigation: one tab navigator for both platforms. Android gets the
- * bubble tab bar at the bottom; web gets a top navbar instead.
+ * Root navigation: bottom tabs with the bubble tab bar.
  */
-import { Platform } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import {
   createBottomTabNavigator,
@@ -10,14 +8,11 @@ import {
 } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@react-native-vector-icons/ionicons/static';
 import BubbleTabBar from 'components/BubbleTabBar';
-import WebNavBar from 'components/WebNavBar';
 import HomeContainer from 'screens/Home/HomeContainer';
 
 const Tab = createBottomTabNavigator();
 
-const isWeb = Platform.OS === 'web';
-const TabBar = isWeb ? WebNavBar : BubbleTabBar;
-const renderTabBar = (props: BottomTabBarProps) => <TabBar {...props} />;
+const renderTabBar = (props: BottomTabBarProps) => <BubbleTabBar {...props} />;
 
 function HomeIcon({ color, size }: { color: string; size: number }) {
   return <Ionicons name="home" color={color} size={size} />;
@@ -28,10 +23,7 @@ export default function Navigation() {
     <NavigationContainer>
       <Tab.Navigator
         tabBar={renderTabBar}
-        screenOptions={{
-          headerShown: false,
-          tabBarPosition: isWeb ? 'top' : 'bottom',
-        }}
+        screenOptions={{ headerShown: false }}
       >
         <Tab.Screen
           name="Home"

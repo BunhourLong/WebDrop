@@ -39,9 +39,6 @@ local.properties
 metro.config.js.bak
 *.jsbundle
 .haste_map*
-.expo/
-.expo-shared/
-web-build/
 
 # ---- Misc ----
 .watchmanconfig.local

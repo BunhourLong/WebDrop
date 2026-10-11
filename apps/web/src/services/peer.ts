@@ -4,8 +4,8 @@
  *
  * Stub.
  */
-import type { CreatePeer } from './peer';
+import type { CreatePeer } from '@webdrop/client';
 
 export const createPeer: CreatePeer = () => {
-  throw new Error('webrtc/peer.web: not implemented');
+  throw new Error('services/peer: not implemented');
 };

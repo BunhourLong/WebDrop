@@ -80,7 +80,7 @@ android {
 
     namespace "com.webdrop"
     // Ships apps/app/assets/fonts/*.ttf as APK assets/fonts/, where RN looks
-    // fontFamily up by file name. Web loads the same files (index.web.js).
+    // fontFamily up by file name.
     sourceSets.main.assets.srcDirs += '../../assets'
     defaultConfig {
         applicationId "com.webdrop"

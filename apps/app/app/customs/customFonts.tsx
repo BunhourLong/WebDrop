@@ -18,9 +18,10 @@
  *   - Android: android/app/build.gradle adds apps/app/assets to the APK's
  *     assets, so they land in assets/fonts/, where RN resolves fontFamily by
  *     file name. Rebuild the APK after adding a file.
- *   - Web: index.web.js declares an @font-face per file under the same name.
- * Adding a weight = drop the .ttf in assets/fonts, add its line to
- * index.web.js, add a constant here.
+ *   - iOS: an Xcode folder reference copies them in; Info.plist UIAppFonts
+ *     lists each file.
+ * Adding a weight = drop the .ttf in assets/fonts, add it to UIAppFonts, add
+ * a constant here. (apps/web loads the same families from Google Fonts.)
  *
  * Do NOT combine these with `fontWeight` / `fontStyle` on Android — the weight
  * is baked into the file. Pick the right constant instead.

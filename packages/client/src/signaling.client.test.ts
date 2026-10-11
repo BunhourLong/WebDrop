@@ -1,18 +1,20 @@
-import { SCHEMA_VERSION } from '@shared/events';
-import {
-  createSignallingClient,
-  SignallingError,
-} from './signaling.client';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { SCHEMA_VERSION } from '@webdrop/shared';
+import { createSignallingClient, SignallingError } from './signaling.client';
 
-const mockHandlers: Record<string, () => void> = {};
-const mockSocket = {
-  on: (event: string, handler: () => void) => {
-    mockHandlers[event] = handler;
-  },
-  timeout: () => mockSocket,
-  emitWithAck: jest.fn(),
-};
-jest.mock('socket.io-client', () => ({ io: () => mockSocket }));
+// vi.mock is hoisted above the imports, so its socket must be too.
+const { mockHandlers, mockSocket } = vi.hoisted(() => {
+  const mockHandlers: Record<string, () => void> = {};
+  const mockSocket = {
+    on: (event: string, handler: () => void) => {
+      mockHandlers[event] = handler;
+    },
+    timeout: () => mockSocket,
+    emitWithAck: vi.fn(),
+  };
+  return { mockHandlers, mockSocket };
+});
+vi.mock('socket.io-client', () => ({ io: () => mockSocket }));
 
 const join = {
   schemaVersion: SCHEMA_VERSION,

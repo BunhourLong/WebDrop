@@ -4,10 +4,11 @@ Peer-to-peer file transfer between **Android** and the **web**, over WebRTC data
 channels, with a small socket.io service handling room/PIN pairing and SDP+ICE
 relay.
 
-An npm-workspaces monorepo. The client is a **bare React Native CLI** app (not
-Expo managed); Expo is present only as build tooling so `react-native-web` works
-without a hand-rolled webpack config. Android and web are the targets;
-`apps/app/ios` is kept so the team can also test on iPhone.
+An npm-workspaces monorepo with two clients: a **bare React Native CLI** app for
+Android (`apps/app`) and a plain **React + Vite** web app (`apps/web`). Logic
+both need (the signalling client, the room hook, the transfer and peer
+contracts) lives once in `packages/client`. `apps/app/ios` is kept so the team
+can also test on iPhone.
 
 > **Status: scaffold.** The structure, the socket contract and every type
 > signature are in place and typecheck; most function bodies are stubs that
@@ -18,21 +19,23 @@ without a hand-rolled webpack config. Android and web are the targets;
 ```
 webdrop/
 ├── apps/
-│   ├── app/          bare RN CLI client — Android + web
+│   ├── app/          bare RN CLI client — Android (+ iOS for team testing)
+│   ├── web/          React + Vite client — browsers
 │   └── signalling/   Node + TypeScript socket.io server
 └── packages/
-    └── shared/       socket event contract (types + zod schemas)
+    ├── shared/       socket event contract (types + zod schemas)
+    └── client/       client logic shared by apps/app and apps/web
 ```
 
 `packages/shared` is the single source of truth for everything that crosses the
-wire. Both sides import it, so changing an event breaks compilation on the
-client and the server together instead of failing at runtime.
+wire. All sides import it, so changing an event breaks compilation on the
+clients and the server together instead of failing at runtime.
 
 ## Requirements
 
 | | |
 |---|---|
-| Node | >= 22.11 |
+| Node | >= 22.12 (Vite 8) |
 | JDK | 21 |
 | Android SDK | platform 37, build-tools 37.0.0, NDK 27.1.12297006 |
 | iOS (optional) | Xcode + CocoaPods; then `cd apps/app/ios && pod install` |
@@ -54,18 +57,22 @@ Run from the repo root:
 
 | Command | Does |
 |---|---|
-| `npm start` | Metro, for Android |
+| `npm start` | Metro, for Android/iOS (`:8081`) |
 | `npm run android` | build + install the debug APK |
 | `npm run ios` | build + run on the iOS simulator (after `pod install`) |
-| `npm run web` | `expo start --web` |
+| `npm run web` | Vite dev server, `http://localhost:19006` |
+| `npm run web:build` | production build to `apps/web/dist` |
 | `npm run signalling` | signalling server, watch mode (`:4000`) |
 | `npm run signalling:start` | signalling server, once |
-| `npm run typecheck` | `tsc --noEmit` across all three workspaces |
-| `npm run lint` / `npm test` | eslint / jest, in `apps/app` |
+| `npm run typecheck` | `tsc --noEmit` across every workspace |
+| `npm test` | every workspace: jest (app), vitest (web, client), node:test (signalling) |
+| `npm run lint` | eslint, in `apps/app` |
 
 Android directly: `cd apps/app/android && ./gradlew assembleDebug`
 
 ## apps/app
+
+Android (and iOS for team testing), plain React Native CLI + Metro.
 
 ```
 app/                 source
@@ -73,19 +80,17 @@ app/                 source
   boot/              bootstrap / providers      -> @boot/*
   customs/           font + text customisation  -> @customs/*
   environments/      env constants              -> @environments/*
-  navigation/        bottom tabs (react-navigation), same on Android + web
+  navigation/        bottom tabs (react-navigation) + BubbleTabBar
   screens/<Name>/    <Name>Container.tsx (params, data, effects) renders <Name>Screen.tsx (props only)
-  components/        BubbleTabBar (Android, bottom) / WebNavBar (web, top)
+  components/        BubbleTabBar
   store/  hooks/  lib/  types/  constants/
   services/
-    signaling/       socket.io-client wrapper
-    webrtc/          peer.ts + peer.native.ts + peer.web.ts
-    transfer/        chunker + compression (platform-agnostic)
-    storage/         MMKV (native) / localStorage (web)
+    webrtc/peer.ts   react-native-webrtc implementation of the Peer contract
+    storage/         MMKV implementation of the Storage contract
     supabase/        supabase client
+assets/fonts/        Newsreader + Instrument Sans (APK assets, Xcode folder ref)
 assets/images/                                  -> @images
-index.js             native entry -> App.tsx
-index.web.js         web entry    -> App.tsx
+index.js             entry -> App.tsx
 ```
 
 Bare specifiers resolve from `app/` (`import x from 'services/...'`), and
@@ -94,8 +99,44 @@ Bare specifiers resolve from `app/` (`import x from 'services/...'`), and
 **Aliases are declared twice and must stay in sync** — `tsconfig.json` `paths`
 for types, `babel.config.js` `module-resolver` for runtime.
 
-Files named `*.native.ts` / `*.web.ts` are picked by Metro per platform; the
-matching extensionless file holds the interface both implement.
+## apps/web
+
+React 19 + Vite, written for the browser: semantic HTML, one CSS file
+(`src/index.css`, the same design tokens as `apps/app/_styles`), fonts from
+Google Fonts. Tests are Vitest + Testing Library on jsdom.
+
+```
+index.html           page shell + font links
+vite.config.ts       dev/preview on :19006 (in the server's CORS_ORIGINS), test env
+src/
+  main.tsx           entry -> App.tsx
+  App.tsx            top navbar + the page
+  index.css
+  environment.ts     SIGNALLING_URL
+  device.ts          this browser's identity (OS from the user agent)
+  screens/<Name>/    <Name>Container.tsx + <Name>Screen.tsx, same pattern as apps/app
+  services/
+    peer.ts          RTCPeerConnection implementation of the Peer contract
+    storage.ts       localStorage implementation of the Storage contract
+```
+
+The dev server must stay on `:19006`: the signalling server only accepts the
+origins in its `CORS_ORIGINS`. A deployed web app needs its HTTPS origin added
+there.
+
+## packages/client
+
+Platform-agnostic client code, imported as `@webdrop/client` by both apps.
+Never imports `react-native` or the DOM.
+
+```
+src/
+  signaling.client.ts   socket.io-client wrapper (acks, auto re-join)
+  useRoom.ts            React hook: join the room, live peer list, rename
+  peer.ts               Peer contract (each app implements it)
+  storage.ts            Storage contract (each app implements it)
+  transfer/             chunker + compression (ArrayBuffer only)
+```
 
 ## apps/signalling
 
@@ -125,45 +166,23 @@ Function bodies throw `... not implemented`, but the signatures are final and
 every stub names the dependency it needs in its own doc comment:
 
 ```sh
-grep -rn "npm i -w" apps/app/app
+grep -rn "npm i -w" apps
 ```
 
 | Dependency | Needed by | |
 |---|---|---|
-| `@supabase/supabase-js` | `services/supabase/client.ts` | JS only |
-| `react-native-webrtc` | `services/webrtc/peer.native.ts` | **native** — rebuild after |
-| `react-native-mmkv` | `services/storage/storage.native.ts` | **native** — rebuild after |
+| `@supabase/supabase-js` | `apps/app` `services/supabase/client.ts` | JS only |
+| `react-native-webrtc` | `apps/app` `services/webrtc/peer.ts` | **native** — rebuild after |
+| `react-native-mmkv` | `apps/app` `services/storage/storage.ts` | **native** — rebuild after |
+
+The web stubs (`apps/web/src/services/peer.ts`, `storage.ts`) need no
+dependency: the browser has `RTCPeerConnection` and `localStorage`.
 
 The signalling handlers are **not** stubbed — the room/PIN/relay flow is wired
 end to end and calls into the stubbed services.
-
-## Known issue: React Native 0.87 vs Expo SDK
-
-No published Expo SDK targets RN 0.87 yet (SDK 57 targets RN 0.86.3), so
-`npx install-expo-modules` cannot run. The consequences are deliberate and
-marked in-file:
-
-- **`patches/react-native+0.87.1.patch`** restores `react-native/rn-get-polyfills`,
-  which RN 0.87 removed and `@expo/metro-config@57` still requires. It re-exports
-  `@react-native/js-polyfills` — exactly what RN's own Metro config uses.
-  Applied automatically by `postinstall`.
-- **`apps/app/react-native.config.js`** excludes `expo` from Android
-  autolinking. Expo is build tooling here; linking its native module would need
-  `expo-module-gradle-plugin`, which only `install-expo-modules` installs.
-- **`assetRegistryPath`** in `apps/app/metro.config.js` points images at
-  `react-native/asset-registry`. RN 0.87 dropped `@react-native/assets-registry`,
-  which Expo still uses, so any bundled `.png` failed to resolve on Android.
-
-Separately (monorepo, not RN 0.87): Expo's Metro serves from the repo root, so
-`MainApplication.kt` sets `jsMainModulePath = "apps/app/index"`, the same URL
-`expo start --web` uses. Keep it.
-
-When an Expo SDK supports RN 0.87: run `npx install-expo-modules`, then delete
-the patch, the `postinstall` hook, the `getPolyfills` and `assetRegistryPath`
-shims in `apps/app/metro.config.js`, and `apps/app/react-native.config.js`.
 
 ## Environment
 
 Only `.env.example` files are committed. The Supabase **anon** key is
 public-safe by design (it ships in the client bundle); a service-role key must
-never go in `apps/app`.
+never go in a client (`apps/app`, `apps/web`).

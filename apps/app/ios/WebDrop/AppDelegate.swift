@@ -40,9 +40,7 @@ class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {
 
   override func bundleURL() -> URL? {
 #if DEBUG
-    // Expo's Metro config serves from the monorepo root, so the entry is
-    // asked for by its path from there (same as MainApplication.kt).
-    RCTBundleURLProvider.sharedSettings().jsBundleURL(forBundleRoot: "apps/app/index")
+    RCTBundleURLProvider.sharedSettings().jsBundleURL(forBundleRoot: "index")
 #else
     Bundle.main.url(forResource: "main", withExtension: "jsbundle")
 #endif

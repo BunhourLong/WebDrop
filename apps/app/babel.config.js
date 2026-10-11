@@ -2,9 +2,7 @@ module.exports = function (api) {
   api.cache(true);
 
   return {
-    // babel-preset-expo is a superset of @react-native/babel-preset that also
-    // knows how to compile for `web`. Native output is unchanged.
-    presets: ['babel-preset-expo'],
+    presets: ['module:@react-native/babel-preset'],
     plugins: [
       [
         'module-resolver',
@@ -12,13 +10,10 @@ module.exports = function (api) {
           root: ['./app'],
           extensions: [
             '.android.js',
-            '.web.js',
             '.js',
             '.android.ts',
-            '.web.ts',
             '.ts',
             '.android.tsx',
-            '.web.tsx',
             '.tsx',
             '.json',
           ],

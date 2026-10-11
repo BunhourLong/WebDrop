@@ -17,9 +17,6 @@ class MainApplication : Application(), ReactApplication {
           // Packages that cannot be autolinked yet can be added manually here, for example:
           // add(MyReactNativePackage())
         },
-      // Expo's Metro config serves from the monorepo root, so the entry is
-      // asked for by its path from there (same URL `expo start --web` uses).
-      jsMainModulePath = "apps/app/index",
     )
   }
 

@@ -1,14 +1,13 @@
 /**
  * Floating pill tab bar with a bubble that springs to the focused tab.
  * Ported from Khmer-eID's legacy bubble-app-tab, minus reanimated/expo-blur:
- * RN's Animated covers one translateX, and runs the same on Android and web.
+ * RN's Animated covers one translateX.
  *
  * Icons and labels come from each screen's `tabBarIcon` / `title` options.
  */
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -39,7 +38,7 @@ export default function BubbleTabBar({
       damping: 20,
       stiffness: 300,
       mass: 0.8,
-      useNativeDriver: Platform.OS !== 'web',
+      useNativeDriver: true,
     }).start();
   }, [state.index, tab.width, x]);
 
