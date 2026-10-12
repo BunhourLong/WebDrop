@@ -2,12 +2,10 @@
  * Environment constants. Mirrors egdi-v2's environments/environment.tsx.
  * Imported as `@environments/environment`.
  *
- * Values come from apps/app/.env (see .env.example). The Supabase anon key is
- * public-safe by design; never put a service-role key here.
+ * Values come from apps/app/.env (see .env.example). Firebase config is in the
+ * native google-services.json / GoogleService-Info.plist, not here.
  */
 export const environment = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
   SIGNALLING_URL: 'https://webdrop-tmzh.onrender.com',
 } as const;
 
