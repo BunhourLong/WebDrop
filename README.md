@@ -80,9 +80,10 @@ app/                 source
   boot/              bootstrap / providers      -> @boot/*
   customs/           font + text customisation  -> @customs/*
   environments/      env constants              -> @environments/*
-  navigation/        bottom tabs (react-navigation) + BubbleTabBar
+  navigation/        root native stack: bottom tabs (BubbleTabBar) + pushed screens (HistoryDetail)
   screens/<Name>/    <Name>Container.tsx (params, data, effects) renders <Name>Screen.tsx (props only)
-  components/        BubbleTabBar, PairingSheet (UC-2 bottom sheet), PressableScale (press scale + haptic)
+  screens/History/   pairing history tab; a row pushes screens/HistoryDetail (one device)
+  components/        BubbleTabBar, PairingSheet (UC-2 bottom sheet), PressableScale (press scale + haptic), HistoryRow
   store/  hooks/  lib/  types/  constants/
   services/
     webrtc/peer.ts   react-native-webrtc implementation of the Peer contract
@@ -110,12 +111,13 @@ index.html           page shell + font links
 vite.config.ts       dev/preview on :19006 (in the server's CORS_ORIGINS), test env
 src/
   main.tsx           entry -> App.tsx
-  App.tsx            top navbar + the page
+  App.tsx            top navbar + hash routes: #/ Home, #/history, #/history/<deviceUuid> (one page mounted at a time)
   index.css
   environment.ts     SIGNALLING_URL
   device.ts          this browser's identity (OS from the user agent)
   screens/<Name>/    <Name>Container.tsx + <Name>Screen.tsx, same pattern as apps/app
-  components/        PairingPanel (UC-2: show / type the PIN, outcome)
+  screens/History/   pairing history list; a row links to screens/HistoryDetail (one device)
+  components/        PairingPanel (UC-2: show / type the PIN, outcome), HistoryRow
   services/
     peer.ts          RTCPeerConnection implementation of the Peer contract
     storage.ts       localStorage implementation of the Storage contract
@@ -136,6 +138,8 @@ src/
   useRoom.ts            React hook: join the room, live peer list, rename, PIN pairing
   useSecondsLeft.ts     countdown to an epoch-ms deadline (PIN expiry)
   trusted.ts            `webdrop.trusted` read/write over the Storage contract
+  history.ts            `webdrop.history`: pairing outcomes, logged by useRoom
+                        (TODO: file transfers once transfer lands, GOAL 3.2)
   peer.ts               Peer contract (each app implements it)
   storage.ts            Storage contract (each app implements it)
   transfer/             chunker + compression (ArrayBuffer only)

@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { Modal, Text, TextInput, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {
   pairingFailedText,
   useSecondsLeft,
@@ -46,7 +52,8 @@ export default function PairingSheet({
 
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
-      <View style={_styles.modal}>
+      {/* edge-to-edge: the window no longer resizes for the keyboard */}
+      <KeyboardAvoidingView behavior="padding" style={_styles.modal}>
         <View style={_styles.modalScrim} />
         <View style={_styles.containerModal}>
           {pairing.step === 'showing' ? (
@@ -112,7 +119,7 @@ export default function PairingSheet({
             </>
           )}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

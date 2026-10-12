@@ -1,17 +1,39 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { useRoom } from '@webdrop/client';
+import { HISTORY_KEY, useRoom, type HistoryEntry } from '@webdrop/client';
 import App from './App';
 import { DEVICE } from './device';
 import { environment } from './environment';
 import { storage } from './services/storage';
 
-vi.mock('@webdrop/client', () => ({ useRoom: vi.fn() }));
+const entry: HistoryEntry = {
+  kind: 'pairing',
+  at: 0,
+  deviceUuid: '',
+  label: '',
+  platform: 'android',
+  role: 'sender',
+  outcome: 'paired',
+};
 
-afterEach(cleanup);
+vi.mock('@webdrop/client', async importOriginal => ({
+  ...(await importOriginal<typeof import('@webdrop/client')>()),
+  useRoom: vi.fn(),
+}));
 
-test('joins the room and wires Home to it', () => {
-  const rename = vi.fn();
+afterEach(() => {
+  cleanup();
+  storage.clearAll();
+  window.location.hash = '';
+});
+
+const room = (rename = vi.fn()) =>
   vi.mocked(useRoom).mockReturnValue({
     peers: [{ ...DEVICE, id: 'me', joinedAt: 0 }],
     selfId: 'me',
@@ -23,6 +45,10 @@ test('joins the room and wires Home to it', () => {
     redeemPin: vi.fn(),
     closePairing: vi.fn(),
   });
+
+test('joins the room and wires Home to it', () => {
+  const rename = vi.fn();
+  room(rename);
   render(<App />);
 
   expect(useRoom).toHaveBeenCalledWith(
@@ -38,4 +64,31 @@ test('joins the room and wires Home to it', () => {
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Desk' } });
   fireEvent.submit(screen.getByRole('textbox'));
   expect(rename).toHaveBeenCalledWith('Desk');
+});
+
+const go = (hash: string) =>
+  act(async () => {
+    window.location.hash = hash;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+
+test('History and a device detail are their own pages', async () => {
+  room();
+  storage.set(
+    HISTORY_KEY,
+    JSON.stringify([{ ...entry, deviceUuid: 'pixel', label: 'Pixel' }]),
+  );
+  render(<App />);
+
+  await go('#/history');
+  const link = screen.getByRole('link', { name: 'History' });
+  expect(link.getAttribute('aria-current')).toBe('page');
+  expect(screen.getByRole('heading', { name: 'History' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'WebDrop' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('link', { name: /Pixel/ }));
+  await go('#/history/pixel');
+  expect(screen.getByRole('heading', { name: 'Pixel' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(window.location.hash).toBe('#/history');
 });

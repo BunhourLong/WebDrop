@@ -12,6 +12,7 @@ import {
   SignallingError,
   type SignallingClient,
 } from './signaling.client';
+import { addHistory } from './history';
 import type { Storage } from './storage';
 import { loadTrusted, trustPeer } from './trusted';
 
@@ -41,7 +42,8 @@ export function pairingFailedText(
 
 /**
  * Joins the network room on mount and keeps the peer list live; leaves on
- * unmount. Also runs PIN pairing and saves paired peers to `storage`.
+ * unmount. Also runs PIN pairing, saves paired peers to `storage` and logs
+ * every pairing's outcome to its history.
  * `device` and `storage` must be stable (module constants): a new object
  * reconnects.
  */
@@ -54,17 +56,20 @@ export function useRoom(url: string, device: Device, storage: Storage) {
   const [pairing, setPairing] = useState<Pairing>();
   const [trusted, setTrusted] = useState(() => loadTrusted(storage));
   const clientRef = useRef<SignallingClient>(null);
+  // Every peer seen this session by socket id: a pairing's peer may have left
+  // the room by the time its outcome lands.
+  const seenRef = useRef(new Map<PeerId, Peer>());
+  const prevPairingRef = useRef<Pairing>(undefined);
 
   useEffect(() => {
     // A cleaned-up effect's join rejects on disconnect (StrictMode does this
     // on every mount); that's not an error worth showing.
     let live = true;
-    let roomPeers: Peer[] = [];
     const client = createSignallingClient({ url });
     clientRef.current = client;
     // Read the id on every push: a reconnect is a new socket, so a new id.
     client.socket.on('room:peers', state => {
-      roomPeers = state.peers;
+      for (const p of state.peers) seenRef.current.set(p.id, p);
       setPeers(state.peers);
       setSelfId(client.socket.id);
       setError(undefined);
@@ -74,7 +79,7 @@ export function useRoom(url: string, device: Device, storage: Storage) {
     );
     client.socket.on('pairing:paired', ({ peer }) => {
       setPairing({ step: 'paired', peer });
-      const paired = roomPeers.find(p => p.id === peer);
+      const paired = seenRef.current.get(peer);
       if (paired) setTrusted(trustPeer(storage, paired));
     });
     // Only ends the pairing it is about, and never undoes a match.
@@ -96,6 +101,35 @@ export function useRoom(url: string, device: Device, storage: Storage) {
       client.disconnect();
     };
   }, [url, device, storage]);
+
+  // Logs a pairing once, when it ends: an open step (showing / entering)
+  // becomes a result, or is closed here (cancel / decline). One replaced by a
+  // newer pairing isn't logged.
+  useEffect(() => {
+    const prev = prevPairingRef.current;
+    prevPairingRef.current = pairing;
+    if (prev?.step !== 'showing' && prev?.step !== 'entering') return;
+    const outcome = !pairing
+      ? 'closed'
+      : pairing.peer !== prev.peer
+      ? undefined
+      : pairing.step === 'paired'
+      ? 'paired'
+      : pairing.step === 'failed'
+      ? pairing.reason
+      : undefined;
+    const peer = seenRef.current.get(prev.peer);
+    if (!outcome || !peer) return;
+    addHistory(storage, {
+      kind: 'pairing',
+      at: Date.now(),
+      deviceUuid: peer.deviceUuid,
+      label: peer.label,
+      platform: peer.platform,
+      role: prev.step === 'showing' ? 'sender' : 'receiver',
+      outcome,
+    });
+  }, [pairing, storage]);
 
   // The server pushes the new list to the whole room, this device included.
   const rename = useCallback((label: string) => {

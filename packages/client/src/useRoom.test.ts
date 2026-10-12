@@ -11,6 +11,7 @@ import {
   SignallingError,
   type SignallingClient,
 } from './signaling.client';
+import { loadHistory } from './history';
 import type { Storage } from './storage';
 import { TRUSTED_KEY } from './trusted';
 import { useRoom, type Device } from './useRoom';
@@ -267,4 +268,40 @@ test('closing clears the pairing and tells the server', () => {
   act(() => result.current.closePairing('b'));
   expect(client.cancelPairing).toHaveBeenCalledWith({ peer: 'b' });
   expect(result.current.pairing).toBeUndefined();
+});
+
+test('logs each pairing once, when it ends, even after the peer left', async () => {
+  const client = fakeClient();
+  client.createPin.mockResolvedValueOnce({ pin: '0420', expiresAt: 9 });
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+  client.push([peer, other]);
+  const outcomes = () =>
+    loadHistory(storage).map(e => [e.label, e.role, e.outcome]);
+
+  // Receiver: a wrong try isn't an end; declining is.
+  client.emit('pairing:request', { from: 'b' });
+  client.redeemPin.mockRejectedValueOnce(
+    new SignallingError('PIN_INVALID', 'nope', 4),
+  );
+  await act(async () => result.current.redeemPin('b', '1111'));
+  expect(outcomes()).toEqual([]);
+  act(() => result.current.closePairing('b'));
+  expect(outcomes()).toEqual([['Pixel', 'receiver', 'closed']]);
+
+  // Sender: paired is logged, dismissing the result is not.
+  await act(async () => result.current.pair('b'));
+  client.emit('pairing:paired', { peer: 'b' });
+  act(() => result.current.closePairing('b'));
+  expect(outcomes()[0]).toEqual(['Pixel', 'sender', 'paired']);
+  expect(loadHistory(storage)[0].deviceUuid).toBe(other.deviceUuid);
+
+  // The peer is gone from the room before its failure lands.
+  client.emit('pairing:request', { from: 'b' });
+  client.push([peer]);
+  client.emit('pairing:failed', { peer: 'b', reason: 'left' });
+  expect(outcomes()).toEqual([
+    ['Pixel', 'receiver', 'left'],
+    ['Pixel', 'sender', 'paired'],
+    ['Pixel', 'receiver', 'closed'],
+  ]);
 });
