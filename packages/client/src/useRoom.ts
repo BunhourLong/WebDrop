@@ -12,6 +12,7 @@ import {
   SignallingError,
   type SignallingClient,
 } from './signaling.client';
+import { saveDeviceLabel } from './device';
 import { addHistory } from './history';
 import type { Storage } from './storage';
 import { loadTrusted, trustPeer } from './trusted';
@@ -132,9 +133,15 @@ export function useRoom(url: string, device: Device, storage: Storage) {
   }, [pairing, storage]);
 
   // The server pushes the new list to the whole room, this device included.
-  const rename = useCallback((label: string) => {
-    clientRef.current?.rename(label).catch((e: Error) => setError(e.message));
-  }, []);
+  const rename = useCallback(
+    (label: string) => {
+      clientRef.current
+        ?.rename(label)
+        .then(() => saveDeviceLabel(storage, label))
+        .catch((e: Error) => setError(e.message));
+    },
+    [storage],
+  );
 
   /** Sender: asks the server for a PIN to show; `to` is asked to type it. */
   const pair = useCallback((to: PeerId) => {

@@ -137,6 +137,9 @@ src/
   signaling.client.ts   socket.io-client wrapper (acks, auto re-join)
   useRoom.ts            React hook: join the room, live peer list, rename, PIN pairing
   useSecondsLeft.ts     countdown to an epoch-ms deadline (PIN expiry)
+  device.ts             `webdrop.device`: this install's UUID + label, made once
+                        (native gets crypto.getRandomValues from
+                        react-native-get-random-values, imported first in index.js)
   trusted.ts            `webdrop.trusted` read/write over the Storage contract
   history.ts            `webdrop.history`: pairing outcomes, logged by useRoom
                         (TODO: file transfers once transfer lands, GOAL 3.2)

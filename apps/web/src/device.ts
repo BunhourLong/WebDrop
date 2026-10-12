@@ -1,5 +1,6 @@
-import type { Device } from '@webdrop/client';
+import { loadDevice } from '@webdrop/client';
 import type { Platform } from '@webdrop/shared';
+import { storage } from './services/storage';
 
 /**
  * The OS a user agent names. Phones first: Android's UA also says "Linux",
@@ -13,11 +14,13 @@ export function platformFromUserAgent(ua: string): Platform {
   return 'linux';
 }
 
-// ponytail: placeholder identity until SP2 ships the stored device UUID +
-// label (DESIGN `webdrop.device`); every browser sends the same uuid today.
-export const DEVICE: Device = {
-  deviceUuid: '00000000-0000-4000-8000-000000000002',
-  label: 'Web browser',
-  platform: platformFromUserAgent(navigator.userAgent),
-  clientKind: 'browser',
-};
+/**
+ * This browser's identity, made once and kept in `webdrop.device`. Read per
+ * mount, so a saved rename shows after leaving Home.
+ */
+export const loadThisDevice = () =>
+  loadDevice(storage, {
+    label: 'Web browser',
+    platform: platformFromUserAgent(navigator.userAgent),
+    clientKind: 'browser',
+  });
