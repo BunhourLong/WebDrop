@@ -3,9 +3,11 @@
  */
 import {
   EVENTS,
+  cancelPairingPayloadSchema,
   createPinPayloadSchema,
   redeemPinPayloadSchema,
 } from '@shared/events';
+import type { PairingFailedPayload, PeerId } from '@shared/events';
 import type { AppServer, AppSocket } from '../types.js';
 import * as pairingService from '../../services/pairing.service.js';
 import * as roomService from '../../services/room.service.js';
@@ -13,13 +15,16 @@ import { logger } from '../../utils/logger.js';
 import { fail, ok, parsePayload } from '../../utils/socket.utils.js';
 
 export function registerPairingHandlers(io: AppServer, socket: AppSocket): void {
+  const me = socket.data.peerId;
+
   socket.on(EVENTS.pairing.createPin, (payload, ack) => {
     const input = parsePayload(createPinPayloadSchema, payload, ack);
     if (!input) return;
 
     try {
-      // The PIN goes to the sender only; the target is notified in 2.3.
-      ack(ok(pairingService.issuePin(socket.data.peerId, input.to)));
+      // The PIN goes to the sender only (the ack); the target just gets asked.
+      ack(ok(pairingService.issuePin(me, input.to)));
+      io.to(input.to).emit(EVENTS.pairing.request, { from: me });
     } catch (error) {
       if (error instanceof roomService.RoomError) {
         return ack(fail(error.code, error.message));
@@ -32,36 +37,73 @@ export function registerPairingHandlers(io: AppServer, socket: AppSocket): void 
   socket.on(EVENTS.pairing.redeemPin, (payload, ack) => {
     const input = parsePayload(redeemPinPayloadSchema, payload, ack);
     if (!input) return;
+    const { from } = input;
 
     try {
       // Single use: redeem consumes the PIN.
-      const result = pairingService.redeemPin(
-        input.from,
-        socket.data.peerId,
-        input.pin,
-      );
+      const result = pairingService.redeemPin(from, me, input.pin);
 
-      if (!result.ok) {
+      if (result.ok) {
+        ack(ok(null));
+        io.to(from).emit(EVENTS.pairing.paired, { peer: me });
+        socket.emit(EVENTS.pairing.paired, { peer: from });
+      } else if (result.reason === 'PIN_EXPIRED') {
+        ack(fail(result.reason, 'That PIN has expired'));
+        notifyFailed(io, from, me, 'expired');
+      } else if (result.reason === 'NO_PIN') {
+        ack(fail('PIN_INVALID', 'No PIN to redeem', { attemptsLeft: 0 }));
+      } else {
         ack(
-          result.reason === 'PIN_EXPIRED'
-            ? fail(result.reason, 'That PIN has expired')
-            : fail(result.reason, 'That PIN is not valid', {
-                attemptsLeft: result.attemptsLeft,
-              }),
+          fail(result.reason, 'That PIN is not valid', {
+            attemptsLeft: result.attemptsLeft,
+          }),
         );
-        return;
+        if (result.attemptsLeft === 0) notifyFailed(io, from, me, 'attempts');
       }
-
-      // Both sides get pairing:paired in 2.3.
-      ack(ok(null));
     } catch (error) {
-      if (error instanceof roomService.RoomError) {
-        return ack(fail(error.code, error.message));
-      }
       logger.error({ err: error }, 'pairing:redeem-pin failed');
       ack(fail('INTERNAL', 'Could not redeem PIN'));
     }
   });
 
-  void io;
+  socket.on(EVENTS.pairing.cancel, (payload, ack) => {
+    const input = parsePayload(cancelPairingPayloadSchema, payload, ack);
+    if (!input) return;
+
+    try {
+      // Only someone we were pairing with is told: no messages to strangers.
+      if (pairingService.cancelPairing(me, input.peer)) {
+        notifyFailed(io, input.peer, me, 'cancelled');
+      }
+      ack(ok(null));
+    } catch (error) {
+      logger.error({ err: error }, 'pairing:cancel failed');
+      ack(fail('INTERNAL', 'Could not cancel pairing'));
+    }
+  });
+}
+
+/** On leave/disconnect: whoever was pairing with `peerId` gets `left`. */
+export function dropPairings(io: AppServer, peerId: PeerId): void {
+  for (const other of pairingService.dropPinsOf(peerId)) {
+    notifyFailed(io, other, peerId, 'left');
+  }
+}
+
+/** Run on an interval: both sides of an expired PIN are told. */
+export function sweepExpiredPins(io: AppServer): void {
+  for (const { from, to } of pairingService.purgeExpiredPins()) {
+    notifyFailed(io, from, to, 'expired');
+    notifyFailed(io, to, from, 'expired');
+  }
+}
+
+/** Tells `to` that pairing with `peer` ended. */
+function notifyFailed(
+  io: AppServer,
+  to: PeerId,
+  peer: PeerId,
+  reason: PairingFailedPayload['reason'],
+): void {
+  io.to(to).emit(EVENTS.pairing.failed, { peer, reason });
 }

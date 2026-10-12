@@ -6,16 +6,23 @@
  */
 import type { Peer, PeerId, Pin, RoomId } from '@shared/events';
 
+/** Socket ids never contain a space, so this key can't collide. */
+const pairKey = (from: PeerId, to: PeerId): string => `${from} ${to}`;
+
 export interface RoomRecord {
   id: RoomId;
   peers: Map<PeerId, Peer>;
   createdAt: number;
 }
 
+/** A PIN `from` showed and only `to` may redeem (D2). One per pair. */
 export interface PinRecord {
+  from: PeerId;
+  to: PeerId;
   pin: Pin;
   roomId: RoomId;
   expiresAt: number;
+  attemptsLeft: number;
 }
 
 /** Everything the services need from storage. Implement this to swap backends. */
@@ -30,9 +37,12 @@ export interface Store {
 
   // pins
   savePin(record: PinRecord): void;
-  getPin(pin: Pin): PinRecord | undefined;
-  deletePin(pin: Pin): void;
-  deleteExpiredPins(now: number): number;
+  getPin(from: PeerId, to: PeerId): PinRecord | undefined;
+  deletePin(from: PeerId, to: PeerId): void;
+  /** Drops every PIN `peerId` sent or received; returns them. */
+  deletePinsOf(peerId: PeerId): PinRecord[];
+  /** Returns the dropped records. */
+  deleteExpiredPins(now: number): PinRecord[];
 }
 
 export function createMemoryStore(): Store {
@@ -40,8 +50,20 @@ export function createMemoryStore(): Store {
   const rooms = new Map<RoomId, RoomRecord>();
   /** peerId -> roomId, so disconnects are O(1) instead of a scan */
   const peerRooms = new Map<PeerId, RoomId>();
-  /** pin -> pin record */
-  const pins = new Map<Pin, PinRecord>();
+  /** pairKey(from, to) -> pin record */
+  const pins = new Map<string, PinRecord>();
+
+  /** ponytail: full scan; PINs live 60 s, so the map stays tiny. */
+  const dropWhere = (match: (record: PinRecord) => boolean): PinRecord[] => {
+    const dropped: PinRecord[] = [];
+    for (const [key, record] of pins) {
+      if (match(record)) {
+        pins.delete(key);
+        dropped.push(record);
+      }
+    }
+    return dropped;
+  };
 
   /** Drops the index entry only if it still points at this room. */
   const unindex = (peerId: PeerId, roomId: RoomId): void => {
@@ -72,22 +94,15 @@ export function createMemoryStore(): Store {
     },
     findRoomIdByPeer: (peerId) => peerRooms.get(peerId),
     savePin: (record) => {
-      pins.set(record.pin, record);
+      pins.set(pairKey(record.from, record.to), record);
     },
-    getPin: (pin) => pins.get(pin),
-    deletePin: (pin) => {
-      pins.delete(pin);
+    getPin: (from, to) => pins.get(pairKey(from, to)),
+    deletePin: (from, to) => {
+      pins.delete(pairKey(from, to));
     },
-    deleteExpiredPins: (now) => {
-      let dropped = 0;
-      for (const [pin, record] of pins) {
-        if (record.expiresAt <= now) {
-          pins.delete(pin);
-          dropped++;
-        }
-      }
-      return dropped;
-    },
+    deletePinsOf: (peerId) =>
+      dropWhere((record) => record.from === peerId || record.to === peerId),
+    deleteExpiredPins: (now) => dropWhere((record) => record.expiresAt <= now),
   };
 }
 

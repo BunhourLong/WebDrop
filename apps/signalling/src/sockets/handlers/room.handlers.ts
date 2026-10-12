@@ -11,6 +11,7 @@ import {
 import type { RoomId } from '@shared/events';
 import type { AppServer, AppSocket } from '../types.js';
 import * as roomService from '../../services/room.service.js';
+import { dropPairings } from './pairing.handlers.js';
 import { logger } from '../../utils/logger.js';
 import { fail, ok, parsePayload } from '../../utils/socket.utils.js';
 
@@ -50,6 +51,7 @@ export function registerRoomHandlers(io: AppServer, socket: AppSocket): void {
     try {
       const roomKey = roomService.leaveRoom(socket.data.peerId);
       void socket.leave(roomKey);
+      dropPairings(io, socket.data.peerId);
       ack(ok(null));
       pushPeers(io, roomKey);
     } catch (error) {

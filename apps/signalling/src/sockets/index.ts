@@ -12,7 +12,11 @@ import {
   handleRoomDisconnect,
   registerRoomHandlers,
 } from './handlers/room.handlers.js';
-import { registerPairingHandlers } from './handlers/pairing.handlers.js';
+import {
+  dropPairings,
+  registerPairingHandlers,
+  sweepExpiredPins,
+} from './handlers/pairing.handlers.js';
 import { registerSignalingHandlers } from './handlers/signaling.handlers.js';
 
 export type { AppServer, AppSocket } from './types.js';
@@ -28,6 +32,8 @@ export function createSocketServer(httpServer: HttpServer): AppServer {
     pingTimeout: 2000,
   });
 
+  setInterval(() => sweepExpiredPins(io), 10_000).unref();
+
   io.on('connection', (socket: AppSocket) => {
     // Per-connection state, typed by SocketData in @shared. peerId is the
     // socket id: every socket auto-joins a room named after it, so the relay's
@@ -42,6 +48,7 @@ export function createSocketServer(httpServer: HttpServer): AppServer {
 
     socket.on('disconnect', (reason) => {
       logger.debug({ peerId: socket.data.peerId, reason }, 'peer disconnected');
+      dropPairings(io, socket.data.peerId);
       handleRoomDisconnect(io, socket);
     });
   });
