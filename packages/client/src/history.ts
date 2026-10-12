@@ -1,0 +1,51 @@
+import type { PairingFailedPayload, Platform } from '@webdrop/shared';
+import type { Storage } from './storage';
+
+/** DESIGN §5 `webdrop.history`: newest first, capped at 200 (DESIGN §1). */
+export const HISTORY_KEY = 'webdrop.history';
+export const HISTORY_LIMIT = 200;
+
+/**
+ * One pairing attempt with another device, logged when it ends. The `sender`
+ * showed the PIN. `closed` means this device cancelled (sender) or declined
+ * (receiver); the other outcomes come from `pairing:failed`, where
+ * `cancelled` is the other side backing out.
+ */
+// TODO(GOAL 3.2): log `kind: 'transfer'` entries (files, sizes, accepted or
+// declined, outcome) once transfer lands, and list them in the device detail.
+export type HistoryEntry = {
+  kind: 'pairing';
+  at: number;
+  deviceUuid: string;
+  label: string;
+  platform: Platform;
+  role: 'sender' | 'receiver';
+  outcome: 'paired' | 'closed' | PairingFailedPayload['reason'];
+};
+
+export function loadHistory(storage: Storage): HistoryEntry[] {
+  const raw = storage.getString(HISTORY_KEY);
+  return raw ? JSON.parse(raw) : [];
+}
+
+export function addHistory(storage: Storage, entry: HistoryEntry): void {
+  const history = [entry, ...loadHistory(storage)].slice(0, HISTORY_LIMIT);
+  storage.set(HISTORY_KEY, JSON.stringify(history));
+}
+
+/** How a pairing ended, as a few words for the history list. */
+export function historyText({ outcome, role, label }: HistoryEntry): string {
+  if (outcome === 'closed') {
+    return role === 'sender' ? 'You cancelled' : 'You declined';
+  }
+  if (outcome === 'cancelled') {
+    return role === 'sender' ? `${label} declined` : `${label} cancelled`;
+  }
+  const text = {
+    paired: 'Paired',
+    expired: 'PIN expired',
+    attempts: 'Too many wrong PINs',
+    left: `${label} left the network`,
+  } satisfies Record<typeof outcome, string>;
+  return text[outcome];
+}
