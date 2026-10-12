@@ -2,39 +2,89 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   SCHEMA_VERSION,
   type JoinRoomPayload,
+  type PairingFailedPayload,
   type Peer,
+  type PeerId,
+  type Pin,
 } from '@webdrop/shared';
 import {
   createSignallingClient,
+  SignallingError,
   type SignallingClient,
 } from './signaling.client';
+import type { Storage } from './storage';
+import { loadTrusted, trustPeer } from './trusted';
 
 /** Who this device says it is on `room:join`. */
 export type Device = Omit<JoinRoomPayload, 'schemaVersion'>;
 
+/** The one pairing on screen (UC-2); `peer` is the other side's socket id. */
+export type Pairing =
+  | { step: 'showing'; peer: PeerId; pin: Pin; expiresAt: number }
+  | { step: 'entering'; peer: PeerId; attemptsLeft?: number }
+  | { step: 'paired'; peer: PeerId }
+  | { step: 'failed'; peer: PeerId; reason: PairingFailedPayload['reason'] };
+
+/** Why a pairing with `label` ended, as one sentence for the screen. */
+export function pairingFailedText(
+  reason: PairingFailedPayload['reason'],
+  label: string,
+): string {
+  const text = {
+    expired: 'The PIN expired.',
+    attempts: 'Too many wrong PINs.',
+    cancelled: `${label} cancelled.`,
+    left: `${label} left the network.`,
+  } satisfies Record<typeof reason, string>;
+  return text[reason];
+}
+
 /**
  * Joins the network room on mount and keeps the peer list live; leaves on
- * unmount. `device` must be stable (a module constant): a new object
+ * unmount. Also runs PIN pairing and saves paired peers to `storage`.
+ * `device` and `storage` must be stable (module constants): a new object
  * reconnects.
  */
-export function useRoom(url: string, device: Device) {
+export function useRoom(url: string, device: Device, storage: Storage) {
   const [peers, setPeers] = useState<Peer[]>([]);
   const [selfId, setSelfId] = useState<string>();
   const [error, setError] = useState<string>();
+  // ponytail: one pairing at a time, the newest wins; a replaced one times
+  // out on the other side (60 s). Queue requests if that bites.
+  const [pairing, setPairing] = useState<Pairing>();
+  const [trusted, setTrusted] = useState(() => loadTrusted(storage));
   const clientRef = useRef<SignallingClient>(null);
 
   useEffect(() => {
     // A cleaned-up effect's join rejects on disconnect (StrictMode does this
     // on every mount); that's not an error worth showing.
     let live = true;
+    let roomPeers: Peer[] = [];
     const client = createSignallingClient({ url });
     clientRef.current = client;
     // Read the id on every push: a reconnect is a new socket, so a new id.
     client.socket.on('room:peers', state => {
+      roomPeers = state.peers;
       setPeers(state.peers);
       setSelfId(client.socket.id);
       setError(undefined);
     });
+    client.socket.on('pairing:request', ({ from }) =>
+      setPairing({ step: 'entering', peer: from }),
+    );
+    client.socket.on('pairing:paired', ({ peer }) => {
+      setPairing({ step: 'paired', peer });
+      const paired = roomPeers.find(p => p.id === peer);
+      if (paired) setTrusted(trustPeer(storage, paired));
+    });
+    // Only ends the pairing it is about, and never undoes a match.
+    client.socket.on('pairing:failed', ({ peer, reason }) =>
+      setPairing(p =>
+        p?.peer === peer && p.step !== 'paired'
+          ? { step: 'failed', peer, reason }
+          : p,
+      ),
+    );
     client
       .joinRoom({ schemaVersion: SCHEMA_VERSION, ...device })
       .catch((e: Error) => {
@@ -45,12 +95,60 @@ export function useRoom(url: string, device: Device) {
       clientRef.current = null;
       client.disconnect();
     };
-  }, [url, device]);
+  }, [url, device, storage]);
 
   // The server pushes the new list to the whole room, this device included.
   const rename = useCallback((label: string) => {
     clientRef.current?.rename(label).catch((e: Error) => setError(e.message));
   }, []);
 
-  return { peers, selfId, error, rename };
+  /** Sender: asks the server for a PIN to show; `to` is asked to type it. */
+  const pair = useCallback((to: PeerId) => {
+    clientRef.current
+      ?.createPin({ to })
+      .then(issued => setPairing({ step: 'showing', peer: to, ...issued }))
+      .catch((e: Error) => setError(e.message));
+  }, []);
+
+  /** Receiver: sends the PIN typed for `from`. Success arrives as `paired`. */
+  const redeemPin = useCallback((from: PeerId, pin: Pin) => {
+    clientRef.current?.redeemPin({ from, pin }).catch((e: Error) => {
+      const pinError =
+        e instanceof SignallingError &&
+        (e.code === 'PIN_EXPIRED' || e.code === 'PIN_INVALID');
+      if (!pinError) return setError(e.message);
+      // A PIN_INVALID with 0 left also means "no PIN": used, cancelled, or a
+      // side left. Either way this pairing is over.
+      const next: Pairing =
+        e.code === 'PIN_EXPIRED'
+          ? { step: 'failed', peer: from, reason: 'expired' }
+          : e.attemptsLeft
+          ? { step: 'entering', peer: from, attemptsLeft: e.attemptsLeft }
+          : { step: 'failed', peer: from, reason: 'attempts' };
+      setPairing(p => (p?.peer === from ? next : p));
+    });
+  }, []);
+
+  /**
+   * Closes the pairing with `peer`: cancel (sender), decline (receiver), or
+   * dismiss a result. The server only tells the other side if a PIN was live.
+   */
+  const closePairing = useCallback((peer: PeerId) => {
+    setPairing(p => (p?.peer === peer ? undefined : p));
+    clientRef.current
+      ?.cancelPairing({ peer })
+      .catch((e: Error) => setError(e.message));
+  }, []);
+
+  return {
+    peers,
+    selfId,
+    error,
+    rename,
+    pairing,
+    trusted,
+    pair,
+    redeemPin,
+    closePairing,
+  };
 }

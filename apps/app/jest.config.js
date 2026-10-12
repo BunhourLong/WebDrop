@@ -10,4 +10,5 @@ module.exports = {
       '@react-native/jest-preset/jest/assetFileTransformer.js',
     ),
   },
+  setupFiles: ['./jest.setup.js'],
 };

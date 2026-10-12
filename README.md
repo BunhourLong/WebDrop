@@ -82,7 +82,7 @@ app/                 source
   environments/      env constants              -> @environments/*
   navigation/        bottom tabs (react-navigation) + BubbleTabBar
   screens/<Name>/    <Name>Container.tsx (params, data, effects) renders <Name>Screen.tsx (props only)
-  components/        BubbleTabBar
+  components/        BubbleTabBar, PairingSheet (UC-2 bottom sheet), PressableScale (press scale + haptic)
   store/  hooks/  lib/  types/  constants/
   services/
     webrtc/peer.ts   react-native-webrtc implementation of the Peer contract
@@ -115,6 +115,7 @@ src/
   environment.ts     SIGNALLING_URL
   device.ts          this browser's identity (OS from the user agent)
   screens/<Name>/    <Name>Container.tsx + <Name>Screen.tsx, same pattern as apps/app
+  components/        PairingPanel (UC-2: show / type the PIN, outcome)
   services/
     peer.ts          RTCPeerConnection implementation of the Peer contract
     storage.ts       localStorage implementation of the Storage contract
@@ -132,7 +133,9 @@ Never imports `react-native` or the DOM.
 ```
 src/
   signaling.client.ts   socket.io-client wrapper (acks, auto re-join)
-  useRoom.ts            React hook: join the room, live peer list, rename
+  useRoom.ts            React hook: join the room, live peer list, rename, PIN pairing
+  useSecondsLeft.ts     countdown to an epoch-ms deadline (PIN expiry)
+  trusted.ts            `webdrop.trusted` read/write over the Storage contract
   peer.ts               Peer contract (each app implements it)
   storage.ts            Storage contract (each app implements it)
   transfer/             chunker + compression (ArrayBuffer only)

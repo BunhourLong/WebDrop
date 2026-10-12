@@ -14,6 +14,7 @@ import { io, type Socket } from 'socket.io-client';
 import type {
   Ack,
   AnswerPayload,
+  CancelPairingPayload,
   ClientToServerEvents,
   CreatePinPayload,
   IcePayload,
@@ -48,6 +49,8 @@ export interface SignallingClient {
 
   createPin(payload: CreatePinPayload): Promise<PinIssuedPayload>;
   redeemPin(payload: RedeemPinPayload): Promise<void>;
+  /** Either side: cancels or declines; the other gets `pairing:failed`. */
+  cancelPairing(payload: CancelPairingPayload): Promise<void>;
 
   sendOffer(payload: OfferPayload): Promise<void>;
   sendAnswer(payload: AnswerPayload): Promise<void>;
@@ -59,6 +62,8 @@ export class SignallingError extends Error {
   constructor(
     readonly code: SocketErrorCode,
     message: string,
+    /** On `PIN_INVALID`: tries left for this PIN. */
+    readonly attemptsLeft?: number,
   ) {
     super(message);
   }
@@ -93,7 +98,8 @@ export function createSignallingClient(
       .timeout(ACK_TIMEOUT_MS)
       .emitWithAck(event, payload);
     if (!result.ok) {
-      throw new SignallingError(result.error.code, result.error.message);
+      const { code, message, attemptsLeft } = result.error;
+      throw new SignallingError(code, message, attemptsLeft);
     }
     return result.data;
   }
@@ -132,6 +138,9 @@ export function createSignallingClient(
     createPin: (payload) => request('pairing:create-pin', payload),
     async redeemPin(payload) {
       await request('pairing:redeem-pin', payload);
+    },
+    async cancelPairing(payload) {
+      await request('pairing:cancel', payload);
     },
 
     async sendOffer(payload) {
