@@ -37,11 +37,14 @@ test('unwraps ok acks and throws the code of failed ones', async () => {
 
   mockSocket.emitWithAck.mockResolvedValueOnce({
     ok: false,
-    error: { code: 'NOT_IN_ROOM', message: 'nope' },
+    error: { code: 'PIN_INVALID', message: 'nope', attemptsLeft: 3 },
   });
   const failed = client.redeemPin({ from: 'a', pin: '1234' });
   await expect(failed).rejects.toBeInstanceOf(SignallingError);
-  await expect(failed).rejects.toMatchObject({ code: 'NOT_IN_ROOM' });
+  await expect(failed).rejects.toMatchObject({
+    code: 'PIN_INVALID',
+    attemptsLeft: 3,
+  });
 });
 
 test('re-joins with the latest label on connect, until it leaves', async () => {

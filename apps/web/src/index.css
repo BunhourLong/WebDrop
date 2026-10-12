@@ -35,6 +35,18 @@ button {
   background: none;
   font: inherit;
   cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+
+/* Press feedback, the web side of apps/app's PressableScale. */
+button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
 }
 
 /* ── navbar ────────────────────────────────────────────────────────────── */
@@ -91,6 +103,51 @@ button {
 
 .section-label h2 {
   font: inherit;
+}
+
+/* ── pairing (UC-2) ────────────────────────────────────────────────────── */
+.pairing {
+  display: grid;
+  gap: 8px;
+  margin: 8px var(--gutter) 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+}
+
+.pairing h2 {
+  font: 500 24px var(--serif);
+  letter-spacing: -0.01em;
+}
+
+.pairing form {
+  display: grid;
+  gap: 8px;
+}
+
+.pin {
+  font: 56px/1.1 var(--serif);
+  letter-spacing: 0.2em;
+}
+
+.input.pin {
+  max-width: 8ch;
+  font-size: 40px;
+}
+
+.note {
+  color: var(--accent);
+  font: italic 14px var(--serif);
+}
+
+.actions {
+  display: flex;
+  gap: 20px;
+}
+
+.pairing .link {
+  justify-self: start;
+  font-size: 14px;
 }
 
 /* ── list ──────────────────────────────────────────────────────────────── */

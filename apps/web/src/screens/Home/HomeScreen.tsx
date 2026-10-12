@@ -1,14 +1,31 @@
 import { useState, type FormEvent } from 'react';
-import type { Peer } from '@webdrop/shared';
+import type { Pairing, TrustedPeers } from '@webdrop/client';
+import type { Peer, PeerId, Pin } from '@webdrop/shared';
+import PairingPanel from '../../components/PairingPanel';
 
 type Props = {
   peers: Peer[];
   selfId?: string;
   error?: string;
+  pairing?: Pairing;
+  trusted: TrustedPeers;
   onRename: (label: string) => void;
+  onPair: (peer: PeerId) => void;
+  onRedeemPin: (from: PeerId, pin: Pin) => void;
+  onClosePairing: (peer: PeerId) => void;
 };
 
-export default function HomeScreen({ peers, selfId, error, onRename }: Props) {
+export default function HomeScreen({
+  peers,
+  selfId,
+  error,
+  pairing,
+  trusted,
+  onRename,
+  onPair,
+  onRedeemPin,
+  onClosePairing,
+}: Props) {
   // The label being typed for your own row; undefined when not editing.
   const [draft, setDraft] = useState<string>();
 
@@ -22,6 +39,18 @@ export default function HomeScreen({ peers, selfId, error, onRename }: Props) {
   return (
     <main className="screen">
       <h1 className="title">WebDrop</h1>
+      {pairing ? (
+        <PairingPanel
+          key={pairing.peer} // a new peer starts with an empty PIN field
+          pairing={pairing}
+          // The peer may already be gone (`left`).
+          label={
+            peers.find(p => p.id === pairing.peer)?.label ?? 'Other device'
+          }
+          onRedeemPin={onRedeemPin}
+          onClose={() => onClosePairing(pairing.peer)}
+        />
+      ) : null}
       <section aria-labelledby="devices">
         <div className="section-label">
           <h2 id="devices">Devices on this network</h2>
@@ -54,6 +83,7 @@ export default function HomeScreen({ peers, selfId, error, onRename }: Props) {
                     )}
                     <p className="meta">
                       {peer.platform} · {peer.clientKind}
+                      {trusted[peer.deviceUuid] && !self ? ' · trusted' : ''}
                     </p>
                   </div>
                   {/* Keyed apart: if React reused the edit button and flipped
@@ -70,6 +100,14 @@ export default function HomeScreen({ peers, selfId, error, onRename }: Props) {
                       onClick={() => setDraft(peer.label)}
                     >
                       edit
+                    </button>
+                  ) : selfId && !pairing ? (
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => onPair(peer.id)}
+                    >
+                      pair
                     </button>
                   ) : null}
                 </Row>

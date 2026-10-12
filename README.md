@@ -82,12 +82,12 @@ app/                 source
   environments/      env constants              -> @environments/*
   navigation/        bottom tabs (react-navigation) + BubbleTabBar
   screens/<Name>/    <Name>Container.tsx (params, data, effects) renders <Name>Screen.tsx (props only)
-  components/        BubbleTabBar
+  components/        BubbleTabBar, PairingSheet (UC-2 bottom sheet), PressableScale (press scale + haptic)
   store/  hooks/  lib/  types/  constants/
   services/
     webrtc/peer.ts   react-native-webrtc implementation of the Peer contract
     storage/         MMKV implementation of the Storage contract
-    supabase/        supabase client
+    firebase/        Firestore client (@react-native-firebase)
 assets/fonts/        Newsreader + Instrument Sans (APK assets, Xcode folder ref)
 assets/images/                                  -> @images
 index.js             entry -> App.tsx
@@ -115,6 +115,7 @@ src/
   environment.ts     SIGNALLING_URL
   device.ts          this browser's identity (OS from the user agent)
   screens/<Name>/    <Name>Container.tsx + <Name>Screen.tsx, same pattern as apps/app
+  components/        PairingPanel (UC-2: show / type the PIN, outcome)
   services/
     peer.ts          RTCPeerConnection implementation of the Peer contract
     storage.ts       localStorage implementation of the Storage contract
@@ -132,7 +133,9 @@ Never imports `react-native` or the DOM.
 ```
 src/
   signaling.client.ts   socket.io-client wrapper (acks, auto re-join)
-  useRoom.ts            React hook: join the room, live peer list, rename
+  useRoom.ts            React hook: join the room, live peer list, rename, PIN pairing
+  useSecondsLeft.ts     countdown to an epoch-ms deadline (PIN expiry)
+  trusted.ts            `webdrop.trusted` read/write over the Storage contract
   peer.ts               Peer contract (each app implements it)
   storage.ts            Storage contract (each app implements it)
   transfer/             chunker + compression (ArrayBuffer only)
@@ -171,7 +174,7 @@ grep -rn "npm i -w" apps
 
 | Dependency | Needed by | |
 |---|---|---|
-| `@supabase/supabase-js` | `apps/app` `services/supabase/client.ts` | JS only |
+| `@react-native-firebase/app` + `/firestore` | `apps/app` `services/firebase/client.ts` | **native** — rebuild after; needs `google-services.json` / `GoogleService-Info.plist` |
 | `react-native-webrtc` | `apps/app` `services/webrtc/peer.ts` | **native** — rebuild after |
 
 The web stub (`apps/web/src/services/peer.ts`) needs no dependency: the
@@ -183,6 +186,7 @@ end to end and calls into the stubbed services.
 
 ## Environment
 
-Only `.env.example` files are committed. The Supabase **anon** key is
-public-safe by design (it ships in the client bundle); a service-role key must
-never go in a client (`apps/app`, `apps/web`).
+Only `.env.example` files are committed. Firebase config (the native
+`google-services.json` / `GoogleService-Info.plist`, and the web config object)
+is public-safe by design; Firestore security rules guard the data. A
+service-account key must never go in a client (`apps/app`, `apps/web`).

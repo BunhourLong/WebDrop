@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { useRoom, type Device } from '@webdrop/client';
 import { environment } from '@environments/environment';
+import { storage } from 'services/storage/storage';
 import HomeScreen from './HomeScreen';
 
 // ponytail: placeholder identity until SP2 ships the stored device UUID +
@@ -20,18 +21,20 @@ const DEVICE = Platform.select<Device>({
   },
 });
 
-/** Joins the network room on mount and keeps the peer list live. */
+/** Joins the network room on mount, keeps the peer list live, pairs. */
 export default function HomeContainer() {
-  const { peers, selfId, error, rename } = useRoom(
+  const { rename, pair, redeemPin, closePairing, ...room } = useRoom(
     environment.SIGNALLING_URL,
     DEVICE,
+    storage,
   );
   return (
     <HomeScreen
-      peers={peers}
-      selfId={selfId}
-      error={error}
+      {...room}
       onRename={rename}
+      onPair={pair}
+      onRedeemPin={redeemPin}
+      onClosePairing={closePairing}
     />
   );
 }

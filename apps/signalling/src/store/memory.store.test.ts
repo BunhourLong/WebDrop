@@ -59,18 +59,43 @@ test('deleteRoom clears its peers from the index', () => {
   store.deleteRoom('r1'); // idempotent
 });
 
-test('pins: save, get, delete, and expiry sweep counts', () => {
+const pin = (from: string, to: string, expiresAt: number) => ({
+  from,
+  to,
+  pin: '1234',
+  roomId: 'r1',
+  expiresAt,
+  attemptsLeft: 5,
+});
+
+test('pins: keyed by (from, to), delete, and expiry sweep counts', () => {
   const store = createMemoryStore();
-  store.savePin({ pin: '111111', roomId: 'r1', expiresAt: 100 });
-  store.savePin({ pin: '222222', roomId: 'r1', expiresAt: 200 });
-  store.savePin({ pin: '333333', roomId: 'r1', expiresAt: 300 });
-  assert.equal(store.getPin('111111')?.roomId, 'r1');
+  store.savePin(pin('a', 'b', 100));
+  store.savePin(pin('b', 'a', 200));
+  store.savePin(pin('a', 'c', 300));
+  assert.equal(store.getPin('a', 'b')?.expiresAt, 100);
+  assert.equal(store.getPin('b', 'a')?.expiresAt, 200); // direction matters
 
-  store.deletePin('333333');
-  assert.equal(store.getPin('333333'), undefined);
+  store.savePin(pin('a', 'b', 150)); // re-issue replaces
+  assert.equal(store.getPin('a', 'b')?.expiresAt, 150);
 
-  assert.equal(store.deleteExpiredPins(100), 1); // expiresAt <= now is expired
-  assert.equal(store.getPin('111111'), undefined);
-  assert.equal(store.getPin('222222')?.pin, '222222');
-  assert.equal(store.deleteExpiredPins(100), 0);
+  store.deletePin('a', 'c');
+  assert.equal(store.getPin('a', 'c'), undefined);
+
+  // expiresAt <= now is expired
+  assert.deepEqual(store.deleteExpiredPins(150), [pin('a', 'b', 150)]);
+  assert.equal(store.getPin('a', 'b'), undefined);
+  assert.equal(store.getPin('b', 'a')?.expiresAt, 200);
+  assert.deepEqual(store.deleteExpiredPins(150), []);
+});
+
+test('deletePinsOf drops PINs the peer sent or received, only those', () => {
+  const store = createMemoryStore();
+  store.savePin(pin('a', 'b', 100));
+  store.savePin(pin('c', 'a', 100));
+  store.savePin(pin('b', 'c', 100));
+  const dropped = store.deletePinsOf('a').map((r) => `${r.from}${r.to}`);
+  assert.deepEqual(dropped.sort(), ['ab', 'ca']);
+  assert.equal(store.getPin('b', 'c')?.from, 'b');
+  assert.deepEqual(store.deletePinsOf('a'), []);
 });

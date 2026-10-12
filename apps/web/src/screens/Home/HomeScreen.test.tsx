@@ -1,5 +1,12 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import type { Pairing } from '@webdrop/client';
 import type { Peer } from '@webdrop/shared';
 import HomeScreen from './HomeScreen';
 
@@ -17,18 +24,32 @@ const peers: Peer[] = [
   {
     ...peer,
     id: 'other',
+    deviceUuid: 'pixel-uuid',
     label: 'Pixel',
     platform: 'android',
     clientKind: 'Android app',
   },
 ];
 
-function renderHome(props: Partial<Parameters<typeof HomeScreen>[0]> = {}) {
-  const onRename = vi.fn();
+type Props = Parameters<typeof HomeScreen>[0];
+
+function renderHome(props: Partial<Props> = {}) {
+  const handlers = {
+    onRename: vi.fn(),
+    onPair: vi.fn(),
+    onRedeemPin: vi.fn(),
+    onClosePairing: vi.fn(),
+  };
   render(
-    <HomeScreen peers={peers} selfId="me" onRename={onRename} {...props} />,
+    <HomeScreen
+      peers={peers}
+      selfId="me"
+      trusted={{}}
+      {...handlers}
+      {...props}
+    />,
   );
-  return onRename;
+  return handlers;
 }
 
 const nameField = () => screen.getByRole('textbox', { name: 'Device name' });
@@ -40,15 +61,23 @@ test('lists every peer with its meta line and marks you', () => {
   const rows = screen.getAllByRole('listitem').map(li => li.textContent);
   expect(rows).toEqual([
     'Laptop (you)macos · browseredit',
-    'Pixelandroid · Android app',
+    'Pixelandroid · Android apppair',
   ]);
 });
 
-test('only your own row can be renamed', () => {
-  renderHome();
+test('only your own row can be renamed; the others can be paired', () => {
+  const { onPair } = renderHome();
   expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual([
     'edit',
+    'pair',
   ]);
+  fireEvent.click(screen.getByRole('button', { name: 'pair' }));
+  expect(onPair).toHaveBeenCalledExactlyOnceWith('other');
+});
+
+test('a trusted peer is marked', () => {
+  renderHome({ trusted: { 'pixel-uuid': {} as never } });
+  expect(screen.getByText('android · Android app · trusted')).toBeTruthy();
 });
 
 test('nothing is editable before the join lands', () => {
@@ -58,18 +87,19 @@ test('nothing is editable before the join lands', () => {
 });
 
 test('edit opens a focused field with the current name and stays open', () => {
-  const onRename = renderHome();
+  const { onRename } = renderHome();
   fireEvent.click(screen.getByRole('button', { name: 'edit' }));
 
   expect(onRename).not.toHaveBeenCalled();
   expect((nameField() as HTMLInputElement).value).toBe('Laptop');
   expect(document.activeElement).toBe(nameField());
   expect(nameField().getAttribute('maxlength')).toBe('40');
-  expect(screen.getByRole('button').textContent).toBe('save');
+  expect(screen.getByRole('button', { name: 'save' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'edit' })).toBeNull();
 });
 
 test('Enter sends the trimmed name and closes the field', () => {
-  const onRename = renderHome();
+  const { onRename } = renderHome();
   fireEvent.click(screen.getByRole('button', { name: 'edit' }));
   fireEvent.change(nameField(), { target: { value: '  Hour laptop  ' } });
   fireEvent.submit(nameField());
@@ -79,7 +109,7 @@ test('Enter sends the trimmed name and closes the field', () => {
 });
 
 test('the save button sends the name too', () => {
-  const onRename = renderHome();
+  const { onRename } = renderHome();
   fireEvent.click(screen.getByRole('button', { name: 'edit' }));
   fireEvent.change(nameField(), { target: { value: 'Desk' } });
   fireEvent.click(screen.getByRole('button', { name: 'save' }));
@@ -89,7 +119,7 @@ test('the save button sends the name too', () => {
 });
 
 test('a blank name closes the field without renaming', () => {
-  const onRename = renderHome();
+  const { onRename } = renderHome();
   fireEvent.click(screen.getByRole('button', { name: 'edit' }));
   fireEvent.change(nameField(), { target: { value: '   ' } });
   fireEvent.submit(nameField());
@@ -105,4 +135,65 @@ test('shows the error as an alert only when there is one', () => {
 
   renderHome({ error: 'operation has timed out' });
   expect(screen.getByRole('alert').textContent).toBe('operation has timed out');
+});
+
+const panel = () => screen.getByRole('region', { name: /pair/i });
+
+test('sender sees the PIN and a countdown, and can cancel', () => {
+  vi.useFakeTimers({ now: 0 });
+  const pairing: Pairing = {
+    step: 'showing',
+    peer: 'other',
+    pin: '0420',
+    expiresAt: 60_000,
+  };
+  const { onClosePairing } = renderHome({ pairing });
+
+  expect(panel().textContent).toContain('Pair with Pixel');
+  expect(screen.getByText('0420')).toBeTruthy();
+  expect(screen.getByText('60s left')).toBeTruthy();
+  act(() => vi.advanceTimersByTime(2_000));
+  expect(screen.getByText('58s left')).toBeTruthy();
+  vi.useRealTimers();
+
+  // No second pairing while one is open.
+  expect(screen.queryByRole('button', { name: 'pair' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'cancel' }));
+  expect(onClosePairing).toHaveBeenCalledWith('other');
+});
+
+test('receiver types the PIN: digits only, 4 needed, tries shown', () => {
+  const pairing: Pairing = { step: 'entering', peer: 'other', attemptsLeft: 3 };
+  const { onRedeemPin, onClosePairing } = renderHome({ pairing });
+  const field = screen.getByRole('textbox', { name: 'PIN' });
+
+  expect(panel().textContent).toContain('Pixel wants to pair');
+  expect(screen.getByText('Wrong PIN, 3 tries left.')).toBeTruthy();
+  fireEvent.change(field, { target: { value: '04a2' } });
+  expect((field as HTMLInputElement).value).toBe('042');
+  fireEvent.submit(field);
+  expect(onRedeemPin).not.toHaveBeenCalled();
+
+  fireEvent.change(field, { target: { value: '0420' } });
+  fireEvent.submit(field);
+  expect(onRedeemPin).toHaveBeenCalledExactlyOnceWith('other', '0420');
+  expect((field as HTMLInputElement).value).toBe('');
+
+  fireEvent.click(screen.getByRole('button', { name: 'decline' }));
+  expect(onClosePairing).toHaveBeenCalledWith('other');
+});
+
+test('shows the outcome, even after the peer left', () => {
+  renderHome({ pairing: { step: 'paired', peer: 'other' } });
+  expect(panel().textContent).toContain('Paired with Pixel');
+  cleanup();
+
+  renderHome({ pairing: { step: 'failed', peer: 'gone', reason: 'left' } });
+  expect(panel().textContent).toContain('Other device left the network.');
+  cleanup();
+
+  renderHome({
+    pairing: { step: 'failed', peer: 'other', reason: 'attempts' },
+  });
+  expect(panel().textContent).toContain('Too many wrong PINs.');
 });

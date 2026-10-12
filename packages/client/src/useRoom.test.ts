@@ -1,14 +1,24 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { SCHEMA_VERSION, type Peer, type RoomState } from '@webdrop/shared';
+import {
+  SCHEMA_VERSION,
+  type Peer,
+  type ServerToClientEvents,
+} from '@webdrop/shared';
 import {
   createSignallingClient,
+  SignallingError,
   type SignallingClient,
 } from './signaling.client';
+import type { Storage } from './storage';
+import { TRUSTED_KEY } from './trusted';
 import { useRoom, type Device } from './useRoom';
 
-vi.mock('./signaling.client', () => ({ createSignallingClient: vi.fn() }));
+vi.mock('./signaling.client', async importOriginal => ({
+  ...(await importOriginal<typeof import('./signaling.client')>()),
+  createSignallingClient: vi.fn(),
+}));
 
 const device: Device = {
   deviceUuid: '3b241101-e2bb-4255-8caf-4136c566a962',
@@ -18,19 +28,29 @@ const device: Device = {
 };
 const peer: Peer = { ...device, id: 'a', joinedAt: 0 };
 
+type Push = <E extends keyof ServerToClientEvents>(
+  event: E,
+  ...args: Parameters<ServerToClientEvents[E]>
+) => void;
+
 function fakeClient() {
-  let onPeers = (_state: RoomState) => {};
+  const handlers: Record<string, (payload: unknown) => void> = {};
+  const emit: Push = (event, ...args) => act(() => handlers[event](args[0]));
   const client = {
     socket: {
       id: 'a',
-      on: (_event: 'room:peers', handler: typeof onPeers) => {
-        onPeers = handler;
+      on: (event: string, handler: (payload: unknown) => void) => {
+        handlers[event] = handler;
       },
     },
     joinRoom: vi.fn().mockResolvedValue({}),
     rename: vi.fn().mockResolvedValue(undefined),
+    createPin: vi.fn(),
+    redeemPin: vi.fn(),
+    cancelPairing: vi.fn().mockResolvedValue(undefined),
     disconnect: vi.fn(),
-    push: (peers: Peer[]) => act(() => onPeers({ roomKey: 'k', peers })),
+    emit,
+    push: (peers: Peer[]) => emit('room:peers', { roomKey: 'k', peers }),
   };
   vi.mocked(createSignallingClient).mockReturnValueOnce(
     client as unknown as SignallingClient,
@@ -38,12 +58,26 @@ function fakeClient() {
   return client;
 }
 
-beforeEach(() => vi.mocked(createSignallingClient).mockReset());
+function memoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    getString: key => map.get(key),
+    set: (key, value) => void map.set(key, value),
+    delete: key => void map.delete(key),
+    clearAll: () => map.clear(),
+  };
+}
+
+let storage: Storage;
+beforeEach(() => {
+  vi.mocked(createSignallingClient).mockReset();
+  storage = memoryStorage();
+});
 afterEach(cleanup);
 
 test('joins with the device and lists the pushed peers', () => {
   const client = fakeClient();
-  const { result } = renderHook(() => useRoom('http://test', device));
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
 
   expect(createSignallingClient).toHaveBeenCalledWith({ url: 'http://test' });
   expect(client.joinRoom).toHaveBeenCalledWith({
@@ -65,7 +99,7 @@ test('joins with the device and lists the pushed peers', () => {
 test('shows a failed join until the next push', async () => {
   const client = fakeClient();
   client.joinRoom.mockRejectedValueOnce(new Error('timed out'));
-  const { result } = renderHook(() => useRoom('http://test', device));
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
 
   await waitFor(() => expect(result.current.error).toBe('timed out'));
   client.push([peer]);
@@ -74,7 +108,7 @@ test('shows a failed join until the next push', async () => {
 
 test('renames through the client and shows a failure', async () => {
   const client = fakeClient();
-  const { result } = renderHook(() => useRoom('http://test', device));
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
 
   act(() => result.current.rename('Desk'));
   expect(client.rename).toHaveBeenCalledWith('Desk');
@@ -86,7 +120,9 @@ test('renames through the client and shows a failure', async () => {
 
 test('disconnects on unmount, and a late rename is a no-op', () => {
   const client = fakeClient();
-  const { result, unmount } = renderHook(() => useRoom('http://test', device));
+  const { result, unmount } = renderHook(() =>
+    useRoom('http://test', device, storage),
+  );
   const { rename } = result.current;
 
   unmount();
@@ -102,7 +138,7 @@ test('ignores the join of an effect that was already cleaned up', async () => {
   const second = fakeClient();
 
   // StrictMode mounts, cleans up and mounts again.
-  const { result } = renderHook(() => useRoom('http://test', device), {
+  const { result } = renderHook(() => useRoom('http://test', device, storage), {
     reactStrictMode: true,
   });
   expect(first.disconnect).toHaveBeenCalledTimes(1);
@@ -113,4 +149,122 @@ test('ignores the join of an effect that was already cleaned up', async () => {
   act(() => result.current.rename('Desk'));
   expect(second.rename).toHaveBeenCalledWith('Desk');
   expect(first.rename).not.toHaveBeenCalled();
+});
+
+const other: Peer = {
+  ...peer,
+  id: 'b',
+  deviceUuid: '9f1c2e3d-4b5a-4c6d-8e7f-0a1b2c3d4e5f',
+  label: 'Pixel',
+  platform: 'android',
+};
+
+test('sender: shows the issued PIN, then saves the peer once paired', async () => {
+  const client = fakeClient();
+  client.createPin.mockResolvedValueOnce({ pin: '0420', expiresAt: 9 });
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+  client.push([peer, other]);
+
+  await act(async () => result.current.pair('b'));
+  expect(client.createPin).toHaveBeenCalledWith({ to: 'b' });
+  expect(result.current.pairing).toEqual({
+    step: 'showing',
+    peer: 'b',
+    pin: '0420',
+    expiresAt: 9,
+  });
+
+  client.emit('pairing:paired', { peer: 'b' });
+  expect(result.current.pairing).toEqual({ step: 'paired', peer: 'b' });
+  expect(result.current.trusted[other.deviceUuid]).toMatchObject({
+    label: 'Pixel',
+    platform: 'android',
+  });
+  expect(JSON.parse(storage.getString(TRUSTED_KEY)!)).toEqual(
+    result.current.trusted,
+  );
+
+  // A late failure can't undo the match.
+  client.emit('pairing:failed', { peer: 'b', reason: 'left' });
+  expect(result.current.pairing?.step).toBe('paired');
+});
+
+test('trusted peers survive a remount', () => {
+  storage.set(TRUSTED_KEY, JSON.stringify({ x: { label: 'Old' } }));
+  fakeClient();
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+  expect(result.current.trusted).toEqual({ x: { label: 'Old' } });
+});
+
+test('receiver: a request asks for the PIN; wrong tries count down', async () => {
+  const client = fakeClient();
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+
+  client.emit('pairing:request', { from: 'b' });
+  expect(result.current.pairing).toEqual({ step: 'entering', peer: 'b' });
+
+  const wrong = (left: number) =>
+    new SignallingError('PIN_INVALID', 'nope', left);
+  client.redeemPin.mockRejectedValueOnce(wrong(4));
+  await act(async () => result.current.redeemPin('b', '1111'));
+  expect(client.redeemPin).toHaveBeenCalledWith({ from: 'b', pin: '1111' });
+  expect(result.current.pairing).toEqual({
+    step: 'entering',
+    peer: 'b',
+    attemptsLeft: 4,
+  });
+
+  client.redeemPin.mockRejectedValueOnce(wrong(0));
+  await act(async () => result.current.redeemPin('b', '2222'));
+  expect(result.current.pairing).toEqual({
+    step: 'failed',
+    peer: 'b',
+    reason: 'attempts',
+  });
+});
+
+test('receiver: an expired PIN fails; other errors only show', async () => {
+  const client = fakeClient();
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+  client.emit('pairing:request', { from: 'b' });
+
+  client.redeemPin.mockRejectedValueOnce(new Error('timed out'));
+  await act(async () => result.current.redeemPin('b', '1111'));
+  expect(result.current.error).toBe('timed out');
+  expect(result.current.pairing?.step).toBe('entering');
+
+  client.redeemPin.mockRejectedValueOnce(
+    new SignallingError('PIN_EXPIRED', 'late'),
+  );
+  await act(async () => result.current.redeemPin('b', '1111'));
+  expect(result.current.pairing).toEqual({
+    step: 'failed',
+    peer: 'b',
+    reason: 'expired',
+  });
+});
+
+test('a failure only ends the pairing it is about', () => {
+  const client = fakeClient();
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+  client.emit('pairing:request', { from: 'b' });
+
+  client.emit('pairing:failed', { peer: 'c', reason: 'cancelled' });
+  expect(result.current.pairing?.step).toBe('entering');
+  client.emit('pairing:failed', { peer: 'b', reason: 'cancelled' });
+  expect(result.current.pairing).toEqual({
+    step: 'failed',
+    peer: 'b',
+    reason: 'cancelled',
+  });
+});
+
+test('closing clears the pairing and tells the server', () => {
+  const client = fakeClient();
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+  client.emit('pairing:request', { from: 'b' });
+
+  act(() => result.current.closePairing('b'));
+  expect(client.cancelPairing).toHaveBeenCalledWith({ peer: 'b' });
+  expect(result.current.pairing).toBeUndefined();
 });
