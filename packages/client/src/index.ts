@@ -1,6 +1,7 @@
 export * from './signaling.client';
 export * from './useRoom';
 export * from './useSecondsLeft';
+export * from './device';
 export type * from './peer';
 export type * from './storage';
 export * from './trusted';

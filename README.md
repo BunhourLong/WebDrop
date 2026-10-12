@@ -137,6 +137,9 @@ src/
   signaling.client.ts   socket.io-client wrapper (acks, auto re-join)
   useRoom.ts            React hook: join the room, live peer list, rename, PIN pairing
   useSecondsLeft.ts     countdown to an epoch-ms deadline (PIN expiry)
+  device.ts             `webdrop.device`: this install's UUID + label, made once
+                        (native gets crypto.getRandomValues from
+                        react-native-get-random-values, imported first in index.js)
   trusted.ts            `webdrop.trusted` read/write over the Storage contract
   history.ts            `webdrop.history`: pairing outcomes, logged by useRoom
                         (TODO: file transfers once transfer lands, GOAL 3.2)
@@ -181,7 +184,7 @@ grep -rn "npm i -w" apps
 | `@react-native-firebase/app` + `/firestore` | `apps/app` `services/firebase/client.ts` | **native** — rebuild after; needs `google-services.json` / `GoogleService-Info.plist` |
 | `react-native-webrtc` | `apps/app` `services/webrtc/peer.ts` | **native** — rebuild after |
 
-The web stub (`apps/web/src/services/peer.ts`) needs no dependency: the
+The web `Peer` (`apps/web/src/services/peer.ts`) is implemented and needs no dependency: the
 browser has `RTCPeerConnection`. Storage is implemented on both apps (MMKV v4 +
 `react-native-nitro-modules` on native, `localStorage` on web).
 

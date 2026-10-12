@@ -6,9 +6,14 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { HISTORY_KEY, useRoom, type HistoryEntry } from '@webdrop/client';
+import {
+  HISTORY_KEY,
+  saveDeviceLabel,
+  useRoom,
+  type HistoryEntry,
+} from '@webdrop/client';
 import App from './App';
-import { DEVICE } from './device';
+import { loadThisDevice } from './device';
 import { environment } from './environment';
 import { storage } from './services/storage';
 
@@ -35,7 +40,7 @@ afterEach(() => {
 
 const room = (rename = vi.fn()) =>
   vi.mocked(useRoom).mockReturnValue({
-    peers: [{ ...DEVICE, id: 'me', joinedAt: 0 }],
+    peers: [{ ...loadThisDevice(), id: 'me', joinedAt: 0 }],
     selfId: 'me',
     error: undefined,
     rename,
@@ -53,7 +58,7 @@ test('joins the room and wires Home to it', () => {
 
   expect(useRoom).toHaveBeenCalledWith(
     environment.SIGNALLING_URL,
-    DEVICE,
+    loadThisDevice(),
     storage,
   );
   const home = screen.getByRole('link', { name: 'Home' });
@@ -91,4 +96,18 @@ test('History and a device detail are their own pages', async () => {
   expect(screen.getByRole('heading', { name: 'Pixel' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(window.location.hash).toBe('#/history');
+});
+
+test('Home rejoins with the saved label after leaving it', async () => {
+  room();
+  render(<App />);
+  const first = vi.mocked(useRoom).mock.lastCall![1];
+
+  saveDeviceLabel(storage, 'Desk'); // what a successful rename does
+  await go('#/history');
+  await go('#/');
+  expect(vi.mocked(useRoom).mock.lastCall![1]).toEqual({
+    ...first,
+    label: 'Desk',
+  });
 });

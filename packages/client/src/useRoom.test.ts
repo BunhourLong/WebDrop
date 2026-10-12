@@ -11,6 +11,7 @@ import {
   SignallingError,
   type SignallingClient,
 } from './signaling.client';
+import { loadDevice } from './device';
 import { loadHistory } from './history';
 import type { Storage } from './storage';
 import { TRUSTED_KEY } from './trusted';
@@ -107,16 +108,19 @@ test('shows a failed join until the next push', async () => {
   expect(result.current.error).toBeUndefined();
 });
 
-test('renames through the client and shows a failure', async () => {
+test('renames through the client, saves the label, shows a failure', async () => {
   const client = fakeClient();
+  loadDevice(storage, device);
   const { result } = renderHook(() => useRoom('http://test', device, storage));
 
   act(() => result.current.rename('Desk'));
   expect(client.rename).toHaveBeenCalledWith('Desk');
+  await waitFor(() => expect(loadDevice(storage, device).label).toBe('Desk'));
 
   client.rename.mockRejectedValueOnce(new Error('BAD_REQUEST'));
   act(() => result.current.rename('x'));
   await waitFor(() => expect(result.current.error).toBe('BAD_REQUEST'));
+  expect(loadDevice(storage, device).label).toBe('Desk');
 });
 
 test('disconnects on unmount, and a late rename is a no-op', () => {
