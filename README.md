@@ -181,7 +181,7 @@ grep -rn "npm i -w" apps
 | `@react-native-firebase/app` + `/firestore` | `apps/app` `services/firebase/client.ts` | **native** — rebuild after; needs `google-services.json` / `GoogleService-Info.plist` |
 | `react-native-webrtc` | `apps/app` `services/webrtc/peer.ts` | **native** — rebuild after |
 
-The web stub (`apps/web/src/services/peer.ts`) needs no dependency: the
+The web `Peer` (`apps/web/src/services/peer.ts`) is implemented and needs no dependency: the
 browser has `RTCPeerConnection`. Storage is implemented on both apps (MMKV v4 +
 `react-native-nitro-modules` on native, `localStorage` on web).
 
