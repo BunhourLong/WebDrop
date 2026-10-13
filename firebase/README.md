@@ -112,7 +112,7 @@ per-document index-entry limit).
 | | |
 |---|---|
 | D1 | Spark (free) plan only; the Security Rules are the whole server side, no Cloud Functions. |
-| D2 | Production database: Firestore Native mode in `asia-southeast1` (Singapore). Permanent. |
+| D2 | Database: Firestore Native mode in `asia-southeast3` (Bangkok). Permanent. (The spec said `asia-southeast1`; changed when the dev database was created.) |
 | D3 | `demo-webdrop` for the emulators; `.firebaserc` aliases `dev` and `prod`. |
 | D4 | `CloudGateway.upsertDevice` is one merge write that always sends the local `createdAt`, so create and update are the same idempotent write. Called after sign-up, sign-in, on start with a session, and after a rename. |
 | D5 | On sign-in, the guest's trusted pairs are uploaded in one batch. Guest history never is. |
@@ -192,7 +192,7 @@ Google account.
 1. Create two projects in the [Firebase console](https://console.firebase.google.com),
    `webdrop-dev` and `webdrop-prod`, on the **Spark** plan (no billing).
 2. In each: **Build > Firestore Database > Create database**, Standard edition,
-   location **`asia-southeast1`** (permanent), production mode.
+   location **`asia-southeast3`** (Bangkok, permanent; use the same for prod), production mode.
 3. **Build > Authentication > Sign-in method**: enable **Email/Password**.
 4. Register the **web app** (Project settings > Add app > Web) and copy its
    config into `apps/web/.env` (see `apps/web/.env.example`).
