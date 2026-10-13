@@ -7,6 +7,13 @@
  */
 export const environment = {
   SIGNALLING_URL: 'https://webdrop-tmzh.onrender.com',
+  /**
+   * true: use the local Firebase emulators (`npm run firebase:emulators`)
+   * instead of the project in google-services.json. Debug builds only.
+   */
+  USE_FIREBASE_EMULATORS: false,
+  /** The computer running the emulators, as the Android emulator sees it. */
+  FIREBASE_EMULATOR_HOST: '10.0.2.2',
 } as const;
 
 export type Environment = typeof environment;

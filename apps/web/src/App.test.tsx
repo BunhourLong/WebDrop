@@ -60,6 +60,7 @@ test('joins the room and wires Home to it', () => {
     environment.SIGNALLING_URL,
     loadThisDevice(),
     storage,
+    undefined, // no Firebase config in tests, so no cloud hooks
   );
   const home = screen.getByRole('link', { name: 'Home' });
   expect(home.getAttribute('aria-current')).toBe('page');

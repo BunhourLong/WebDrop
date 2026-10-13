@@ -1,7 +1,15 @@
 import type { Peer, Platform } from '@webdrop/shared';
 import type { Storage } from './storage';
 
-/** DESIGN §5 `webdrop.trusted`, keyed by the peer's device UUID. */
+/**
+ * DESIGN §5 `webdrop.trusted`, keyed by the peer's device UUID.
+ *
+ * TODO(SP2, UC-9): there is no "forget peer" yet. When it lands, after
+ * removing the peer locally call
+ * `cloud.gateway.deletePair(peerUuid, thisDeviceUuid)` (packages/client
+ * cloud; a no-op for guests). New pairs already reach the cloud through
+ * `useRoom`'s `onTrusted` hook.
+ */
 export const TRUSTED_KEY = 'webdrop.trusted';
 
 export type TrustedPeer = {

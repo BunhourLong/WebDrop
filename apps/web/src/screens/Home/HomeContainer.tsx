@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useRoom } from '@webdrop/client';
 import { loadThisDevice } from '../../device';
 import { environment } from '../../environment';
+import { cloud } from '../../services/firebase';
 import { storage } from '../../services/storage';
 import HomeScreen from './HomeScreen';
 
@@ -12,6 +13,7 @@ export default function HomeContainer() {
     environment.SIGNALLING_URL,
     device,
     storage,
+    cloud?.roomHooks,
   );
   return (
     <HomeScreen
