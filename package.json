@@ -4,7 +4,8 @@
   "private": true,
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "firebase"
   ],
   "scripts": {
     "start": "npm run start --workspace @webdrop/app",
@@ -17,7 +18,15 @@
     "lint": "npm run lint --workspace @webdrop/app",
     "test": "npm run test --workspaces --if-present",
     "test:signalling": "npm run test --workspace @webdrop/signalling",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "firebase:emulators": "firebase emulators:start --only auth,firestore --project demo-webdrop",
+    "firebase:emulators:stop": "tsx firebase/scripts/with-emulators.ts --stop",
+    "firebase:seed": "npm run seed --workspace @webdrop/firebase",
+    "firebase:rules:generate": "npm run rules:generate --workspace @webdrop/firebase",
+    "firebase:rules:check": "npm run rules:check --workspace @webdrop/firebase",
+    "firebase:test": "tsx firebase/scripts/with-emulators.ts \"npm run test:emulator --workspace @webdrop/firebase\"",
+    "firebase:deploy:dev": "npm run firebase:rules:check && firebase deploy --only firestore:rules,firestore:indexes -P dev",
+    "firebase:deploy:prod": "npm run firebase:rules:check && firebase deploy --only firestore:rules,firestore:indexes -P prod"
   },
   "engines": {
     "node": ">= 22.12.0"

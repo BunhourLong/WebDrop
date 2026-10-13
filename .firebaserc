@@ -1,0 +1,7 @@
+{
+  "projects": {
+    "default": "demo-webdrop",
+    "dev": "webdrop-dev",
+    "prod": "webdrop-prod"
+  }
+}
