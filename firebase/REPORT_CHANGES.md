@@ -10,7 +10,7 @@ What Report 2 says versus what was built, by section. Decision numbers
 - **Spark (free) plan, no Cloud Functions** (D1). All server-side logic is
   Security Rules; any text that assumes server code (triggers, scheduled
   cleanup, server-side validation beyond rules) needs rewording.
-- **Region:** Firestore Native mode in `asia-southeast3` (Bangkok) (D2; the report and spec said `asia-southeast1`).
+- **Region:** Firestore Native mode in `asia-southeast1` (D2).
 - **Environments:** `demo-webdrop` (local emulators), `webdrop-dev`,
   `webdrop-prod` (D3).
 
