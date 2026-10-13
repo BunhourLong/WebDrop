@@ -202,7 +202,7 @@ end to end and calls into the stubbed services.
 ## Firebase
 
 Signed-in users' devices, trusted pairs and transfer history live in Cloud
-Firestore (Native mode, `asia-southeast1`, Spark plan); guests keep
+Firestore (Native mode, `asia-southeast3` Bangkok, Spark plan); guests keep
 everything local. `packages/client/src/cloud` holds `CloudGateway` and
 `SessionManager`; each app's `services/firebase` wires its SDK
 (`firebase` on web, React Native Firebase on Android). Without Firebase
