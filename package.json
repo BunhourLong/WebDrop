@@ -24,7 +24,7 @@
     "firebase:seed": "npm run seed --workspace @webdrop/firebase",
     "firebase:rules:generate": "npm run rules:generate --workspace @webdrop/firebase",
     "firebase:rules:check": "npm run rules:check --workspace @webdrop/firebase",
-    "firebase:test": "tsx firebase/scripts/with-emulators.ts \"npm run test:emulator --workspace @webdrop/firebase\"",
+    "firebase:test": "tsx firebase/scripts/with-emulators.ts \"npm run test:emulator --workspace @webdrop/firebase && npm run test:emulator --workspace @webdrop/web\"",
     "firebase:deploy:dev": "npm run firebase:rules:check && firebase deploy --only firestore:rules,firestore:indexes -P dev",
     "firebase:deploy:prod": "npm run firebase:rules:check && firebase deploy --only firestore:rules,firestore:indexes -P prod"
   },

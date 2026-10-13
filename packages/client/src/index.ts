@@ -8,3 +8,4 @@ export * from './trusted';
 export * from './history';
 export * from './transfer/chunker';
 export * from './transfer/compression';
+export * from './cloud';

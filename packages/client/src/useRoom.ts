@@ -14,6 +14,7 @@ import {
 } from './signaling.client';
 import { saveDeviceLabel } from './device';
 import { addHistory } from './history';
+import type { RoomHooks } from './cloud';
 import type { Storage } from './storage';
 import { loadTrusted, trustPeer } from './trusted';
 
@@ -46,9 +47,15 @@ export function pairingFailedText(
  * unmount. Also runs PIN pairing, saves paired peers to `storage` and logs
  * every pairing's outcome to its history.
  * `device` and `storage` must be stable (module constants): a new object
- * reconnects.
+ * reconnects. `hooks` (optional, e.g. `cloud.roomHooks`) hear about new
+ * trusted peers and renames; they may change between renders.
  */
-export function useRoom(url: string, device: Device, storage: Storage) {
+export function useRoom(
+  url: string,
+  device: Device,
+  storage: Storage,
+  hooks?: RoomHooks,
+) {
   const [peers, setPeers] = useState<Peer[]>([]);
   const [selfId, setSelfId] = useState<string>();
   const [error, setError] = useState<string>();
@@ -61,6 +68,8 @@ export function useRoom(url: string, device: Device, storage: Storage) {
   // the room by the time its outcome lands.
   const seenRef = useRef(new Map<PeerId, Peer>());
   const prevPairingRef = useRef<Pairing>(undefined);
+  const hooksRef = useRef(hooks);
+  hooksRef.current = hooks;
 
   useEffect(() => {
     // A cleaned-up effect's join rejects on disconnect (StrictMode does this
@@ -81,7 +90,10 @@ export function useRoom(url: string, device: Device, storage: Storage) {
     client.socket.on('pairing:paired', ({ peer }) => {
       setPairing({ step: 'paired', peer });
       const paired = seenRef.current.get(peer);
-      if (paired) setTrusted(trustPeer(storage, paired));
+      if (!paired) return;
+      const next = trustPeer(storage, paired);
+      setTrusted(next);
+      hooksRef.current?.onTrusted?.(paired.deviceUuid, next[paired.deviceUuid]);
     });
     // Only ends the pairing it is about, and never undoes a match.
     client.socket.on('pairing:failed', ({ peer, reason }) =>
@@ -137,7 +149,10 @@ export function useRoom(url: string, device: Device, storage: Storage) {
     (label: string) => {
       clientRef.current
         ?.rename(label)
-        .then(() => saveDeviceLabel(storage, label))
+        .then(() => {
+          saveDeviceLabel(storage, label);
+          hooksRef.current?.onRenamed?.(label);
+        })
         .catch((e: Error) => setError(e.message));
     },
     [storage],
