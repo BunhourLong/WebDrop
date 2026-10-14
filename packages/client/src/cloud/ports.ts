@@ -39,6 +39,11 @@ export interface FirestorePort {
   /** From the server, never the cache. Null if it doesn't exist. */
   getFromServer(path: string): Promise<DocumentFields | null>;
   /**
+   * One document for a screen: from the server when online, the cache when
+   * offline. Null if it doesn't exist.
+   */
+  get(path: string): Promise<DocSnapshot | null>;
+  /**
    * One page. By default from the server when online and the cache when
    * offline; `fromServer` never reads the cache (deletion must see it all).
    */

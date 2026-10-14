@@ -14,6 +14,7 @@ import { trustedPairSchema } from '@webdrop/shared/firestore';
 import type { Storage } from '../storage';
 import type { TrustedPeer } from '../trusted';
 import { createCloudGateway, type CloudGateway } from './cloudGateway';
+import { createDataSelector, type DataSelector } from './dataSelector';
 import {
   clearGuestData,
   localDeviceIdentity,
@@ -23,6 +24,8 @@ import type { AuthPort, FirestorePort } from './ports';
 import { createSessionManager, type SessionManager } from './sessionManager';
 
 export * from './cloudGateway';
+export * from './dataSelector';
+export * from './dataSelector.useQuery';
 export * from './local';
 export * from './ports';
 export * from './sessionManager';
@@ -37,6 +40,8 @@ export type RoomHooks = {
 
 export type Cloud = {
   gateway: CloudGateway;
+  /** Reads for screens; the hooks are in dataSelector.useQuery.ts. */
+  selector: DataSelector;
   session: SessionManager;
   /** Pass to `useRoom`: mirrors pairs and renames to the cloud when signed in. */
   roomHooks: RoomHooks;
@@ -102,5 +107,11 @@ export function createCloud({
         .catch(err => log('upsertDevice failed', err));
     },
   };
-  return { gateway, session, roomHooks };
+  const selector = createDataSelector({
+    store,
+    user: () => auth.currentUser(),
+    localDeviceUuid: () => localDevice()?.deviceUuid,
+    log,
+  });
+  return { gateway, selector, session, roomHooks };
 }

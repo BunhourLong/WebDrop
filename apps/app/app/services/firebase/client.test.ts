@@ -54,6 +54,7 @@ jest.mock('@react-native-firebase/firestore', () => {
     collection: jest.fn((_db: string, path: string) => ({ path })),
     setDoc: jest.fn(async () => {}),
     writeBatch: jest.fn(),
+    getDoc: jest.fn(),
     getDocFromServer: jest.fn(),
     getDocs: jest.fn(),
     getDocsFromServer: jest.fn(),

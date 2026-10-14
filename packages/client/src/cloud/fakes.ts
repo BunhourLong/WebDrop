@@ -77,6 +77,11 @@ export class FakeStore implements FirestorePort {
     return this.docs.get(path) ?? null;
   }
 
+  async get(path: string) {
+    this.calls.push(`get (cache or server) ${path}`);
+    return this.snap(path);
+  }
+
   async query(col: string, q: PageQuery, opts?: { fromServer?: boolean }) {
     this.calls.push(`query ${col}${opts?.fromServer ? ' (server)' : ''}`);
     const depth = col.split('/').length + 1;

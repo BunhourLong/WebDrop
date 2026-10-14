@@ -12,6 +12,7 @@
     "test:emulator": "vitest run --config vitest.emulator.config.ts"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.104.0",
     "@webdrop/client": "*",
     "@webdrop/shared": "*",
     "firebase": "^12.19.0",
