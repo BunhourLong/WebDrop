@@ -674,7 +674,7 @@ const _styles = StyleSheet.create({
     paddingHorizontal: 2,
     borderBottomWidth: 1,
     borderBottomColor: colors.ink,
-    fontFamily: InstrumentSans,
+    fontFamily: Newsreader,
     fontSize: fontSize.bodyLg,
     color: colors.ink,
     minHeight: layout.touchTarget,
@@ -683,7 +683,7 @@ const _styles = StyleSheet.create({
   inputInRow: { marginHorizontal: 0 }, // inside a list row, which pads itself
   inputError: { borderBottomColor: colors.accent },
   inputHelper: {
-    fontFamily: InstrumentSans,
+    fontFamily: Newsreader,
     fontSize: fontSize.caption,
     color: colors.mute,
     marginHorizontal: spacing.xl,
