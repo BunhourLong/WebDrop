@@ -57,3 +57,15 @@ metro.config.js.bak
 **/ios/build/
 xcuserdata/
 .xcode.env.local
+
+# ---- Firebase ----
+# Never commit credentials. The web config and google-services.json are
+# public-safe, but each developer downloads their own (see firebase/README.md).
+*-debug.log
+.firebase/
+firebase/emulator-data/
+firebase-export-*/
+*service-account*.json
+*-adminsdk-*.json
+google-services.json
+GoogleService-Info.plist

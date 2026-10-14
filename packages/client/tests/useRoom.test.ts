@@ -10,15 +10,15 @@ import {
   createSignallingClient,
   SignallingError,
   type SignallingClient,
-} from './signaling.client';
-import { loadDevice } from './device';
-import { loadHistory } from './history';
-import type { Storage } from './storage';
-import { TRUSTED_KEY } from './trusted';
-import { useRoom, type Device } from './useRoom';
+} from '../src/signaling.client';
+import { loadDevice } from '../src/device';
+import { loadHistory } from '../src/history';
+import type { Storage } from '../src/storage';
+import { TRUSTED_KEY } from '../src/trusted';
+import { useRoom, type Device } from '../src/useRoom';
 
-vi.mock('./signaling.client', async importOriginal => ({
-  ...(await importOriginal<typeof import('./signaling.client')>()),
+vi.mock('../src/signaling.client', async importOriginal => ({
+  ...(await importOriginal<typeof import('../src/signaling.client')>()),
   createSignallingClient: vi.fn(),
 }));
 
@@ -308,4 +308,26 @@ test('logs each pairing once, when it ends, even after the peer left', async () 
     ['Pixel', 'sender', 'paired'],
     ['Pixel', 'receiver', 'closed'],
   ]);
+});
+
+test('tells the hooks about a new trusted peer and a saved rename', async () => {
+  const client = fakeClient();
+  const hooks = { onTrusted: vi.fn(), onRenamed: vi.fn() };
+  const { result } = renderHook(() =>
+    useRoom('http://test', device, storage, hooks),
+  );
+  client.push([peer, other]);
+
+  client.emit('pairing:paired', { peer: 'b' });
+  expect(hooks.onTrusted).toHaveBeenCalledWith(
+    other.deviceUuid,
+    result.current.trusted[other.deviceUuid],
+  );
+
+  act(() => result.current.rename('Desk'));
+  await waitFor(() => expect(hooks.onRenamed).toHaveBeenCalledWith('Desk'));
+  client.rename.mockRejectedValueOnce(new Error('BAD_REQUEST'));
+  act(() => result.current.rename('x'));
+  await waitFor(() => expect(result.current.error).toBe('BAD_REQUEST'));
+  expect(hooks.onRenamed).toHaveBeenCalledTimes(1);
 });

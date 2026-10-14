@@ -1,0 +1,29 @@
+{
+  "name": "@webdrop/firebase",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "rules:generate": "tsx scripts/generate-rules.ts",
+    "rules:check": "tsx scripts/generate-rules.ts --check",
+    "seed": "tsx --env-file=emulators.env scripts/seed-emulator.ts",
+    "purge-user": "tsx scripts/purge-user.ts",
+    "test:emulator": "tsx --test --test-concurrency=1 \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">= 22.12.0"
+  },
+  "dependencies": {
+    "@webdrop/shared": "*"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "@types/node": "^26.6.5",
+    "firebase": "^12.19.0",
+    "firebase-admin": "^14.5.0",
+    "firebase-tools": "^15.33.0",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3"
+  }
+}

@@ -22,8 +22,9 @@ webdrop/
 │   ├── app/          bare RN CLI client — Android (+ iOS for team testing)
 │   ├── web/          React + Vite client — browsers
 │   └── signalling/   Node + TypeScript socket.io server
+├── firebase/         Firestore rules, indexes, emulator seed, admin scripts
 └── packages/
-    ├── shared/       socket event contract (types + zod schemas)
+    ├── shared/       socket event contract + Firestore schemas (zod)
     └── client/       client logic shared by apps/app and apps/web
 ```
 
@@ -36,7 +37,7 @@ clients and the server together instead of failing at runtime.
 | | |
 |---|---|
 | Node | >= 22.12 (Vite 8) |
-| JDK | 21 |
+| JDK | 21 (also runs the Firestore emulator) |
 | Android SDK | platform 37, build-tools 37.0.0, NDK 27.1.12297006 |
 | iOS (optional) | Xcode + CocoaPods; then `cd apps/app/ios && pod install` |
 
@@ -47,6 +48,7 @@ npm install                                   # hoists to the root node_modules
 
 cp apps/app/.env.example        apps/app/.env
 cp apps/signalling/.env.example apps/signalling/.env
+cp apps/web/.env.example        apps/web/.env   # Firebase web config; empty = guest only
 
 echo "sdk.dir=$HOME/Library/Android/sdk" > apps/app/android/local.properties
 ```
@@ -65,8 +67,13 @@ Run from the repo root:
 | `npm run signalling` | signalling server, watch mode (`:4000`) |
 | `npm run signalling:start` | signalling server, once |
 | `npm run typecheck` | `tsc --noEmit` across every workspace |
-| `npm test` | every workspace: jest (app), vitest (web, client), node:test (signalling) |
+| `npm test` | every workspace: jest (app), vitest (web, client, shared), node:test (signalling) |
 | `npm run lint` | eslint, in `apps/app` |
+| `npm run firebase:emulators` | Firebase Auth + Firestore emulators, UI on `:4001` |
+| `npm run firebase:test` | rules, seed, purge and web cloud tests against the emulators |
+| `npm run firebase:seed` | demo users and history in the running emulators |
+
+More Firebase scripts (rules, deploy, purge) in [firebase/README.md](firebase/README.md).
 
 Android directly: `cd apps/app/android && ./gradlew assembleDebug`
 
@@ -121,6 +128,7 @@ src/
   services/
     peer.ts          RTCPeerConnection implementation of the Peer contract
     storage.ts       localStorage implementation of the Storage contract
+    firebase/        Firestore + Auth (firebase SDK); VITE_FIREBASE_* in .env
 ```
 
 The dev server must stay on `:19006`: the signalling server only accepts the
@@ -145,9 +153,10 @@ src/
                         (TODO: file transfers once transfer lands, GOAL 3.2)
   peer.ts               Peer contract (each app implements it)
   storage.ts            Storage contract (each app implements it)
-  transfer/             framing (chunker), the send/receive engine with
-                        back-pressure + progress (transfer), compression stub
-                        (ArrayBuffer only)
+  transfer/             chunker + compression (ArrayBuffer only)
+  cloud/                CloudGateway + SessionManager over FirestorePort/AuthPort;
+                        data selector + React Query hooks (dataSelector.useQuery.ts)
+tests/                  vitest, mirroring src/ (tests/cloud/fakes.ts: in-memory Firebase)
 ```
 
 ## apps/signalling
@@ -183,7 +192,7 @@ grep -rn "npm i -w" apps
 
 | Dependency | Needed by | |
 |---|---|---|
-| `@react-native-firebase/app` + `/firestore` | `apps/app` `services/firebase/client.ts` | **native** — rebuild after; needs `google-services.json` / `GoogleService-Info.plist` |
+| `react-native-webrtc` | `apps/app` `services/webrtc/peer.ts` | **native** — rebuild after |
 
 Both `Peer`s are implemented: web on the browser's `RTCPeerConnection` (no dependency), native
 on `react-native-webrtc` (native module: rebuild Android, `pod install` for iOS). Storage is implemented on both apps (MMKV v4 +
@@ -191,6 +200,16 @@ on `react-native-webrtc` (native module: rebuild Android, `pod install` for iOS)
 
 The signalling handlers are **not** stubbed — the room/PIN/relay flow is wired
 end to end and calls into the stubbed services.
+
+## Firebase
+
+Signed-in users' devices, trusted pairs and transfer history live in Cloud
+Firestore (Native mode, `asia-southeast1`, Spark plan); guests keep
+everything local. `packages/client/src/cloud` holds `CloudGateway` and
+`SessionManager`; each app's `services/firebase` wires its SDK
+(`firebase` on web, React Native Firebase on Android). Without Firebase
+config, both apps run as guests. Data model, decisions, emulator use and the
+one-time console setup: [firebase/README.md](firebase/README.md).
 
 ## Environment
 

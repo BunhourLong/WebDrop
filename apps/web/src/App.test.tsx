@@ -31,6 +31,8 @@ vi.mock('@webdrop/client', async importOriginal => ({
   ...(await importOriginal<typeof import('@webdrop/client')>()),
   useRoom: vi.fn(),
 }));
+// Run as a guest whatever apps/web/.env holds; tests never reach Firebase.
+vi.mock('./services/firebase', () => ({ cloud: null }));
 
 afterEach(() => {
   cleanup();
@@ -60,6 +62,7 @@ test('joins the room and wires Home to it', () => {
     environment.SIGNALLING_URL,
     loadThisDevice(),
     storage,
+    undefined, // Firebase is mocked out above, so no cloud hooks
   );
   const home = screen.getByRole('link', { name: 'Home' });
   expect(home.getAttribute('aria-current')).toBe('page');

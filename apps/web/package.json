@@ -8,11 +8,14 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:emulator": "vitest run --config vitest.emulator.config.ts"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.104.0",
     "@webdrop/client": "*",
     "@webdrop/shared": "*",
+    "firebase": "^12.19.0",
     "react": "19.2.3",
     "react-dom": "19.2.3"
   },
