@@ -67,6 +67,37 @@ export const sessionDescriptionSchema = z.object({
   sdp: z.string(),
 });
 
+/**
+ * What the sender offers (CO-4), sent with the SDP on `signal:offer`. The
+ * server only checks the shape; accept = a normal answer, decline = an answer
+ * with `type: 'rollback'`.
+ */
+export const transferOfferSchema = z
+  .object({
+    offerId: z.string().uuid(),
+    files: z
+      .array(
+        z.object({
+          fileId: z.string().uuid(),
+          name: z.string().min(1).max(255),
+          size: z.number().int().nonnegative(),
+          mime: z.string().max(255),
+          /** Hex; required once hashing lands (GOAL 3.3, D6). */
+          sha256: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/)
+            .optional(),
+        }),
+      )
+      .min(1),
+    totalBytes: z.number().int().nonnegative(),
+    expiresAt: z.number().int(),
+  })
+  .refine(
+    (o) => o.totalBytes === o.files.reduce((sum, f) => sum + f.size, 0),
+    { message: 'totalBytes must be the sum of the file sizes' },
+  );
+
 export type RoomId = z.infer<typeof roomIdSchema>;
 export type PeerId = z.infer<typeof peerIdSchema>;
 export type Pin = z.infer<typeof pinSchema>;
@@ -75,6 +106,7 @@ export type Peer = z.infer<typeof peerSchema>;
 export type RoomState = z.infer<typeof roomStateSchema>;
 export type IceCandidate = z.infer<typeof iceCandidateSchema>;
 export type SessionDescription = z.infer<typeof sessionDescriptionSchema>;
+export type TransferOffer = z.infer<typeof transferOfferSchema>;
 
 /* -------------------------------------------------------------------------- */
 /* Errors + acknowledgements                                                   */
@@ -144,6 +176,7 @@ export const offerPayloadSchema = z.object({
   roomId: roomIdSchema,
   to: peerIdSchema,
   description: sessionDescriptionSchema,
+  offer: transferOfferSchema.optional(),
 });
 
 export const answerPayloadSchema = z.object({
@@ -203,6 +236,7 @@ export const incomingOfferPayloadSchema = z.object({
   roomId: roomIdSchema,
   from: peerIdSchema,
   description: sessionDescriptionSchema,
+  offer: transferOfferSchema.optional(),
 });
 
 export const incomingAnswerPayloadSchema = z.object({

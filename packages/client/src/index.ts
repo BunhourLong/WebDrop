@@ -7,4 +7,6 @@ export type * from './storage';
 export * from './trusted';
 export * from './history';
 export * from './transfer/chunker';
+export * from './transfer/transfer';
+export * from './transfer/controller';
 export * from './transfer/compression';
