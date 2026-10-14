@@ -15,7 +15,7 @@ import type {
   FirestorePort,
   PageQuery,
   WriteOp,
-} from './ports';
+} from '../../src/cloud/ports';
 
 export class FakeStore implements FirestorePort {
   readonly ts = fakeAdapter;

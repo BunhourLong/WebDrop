@@ -20,9 +20,9 @@ import {
   samplePair,
   sampleRecord,
 } from '@webdrop/shared/firestore/testData';
-import { createCloudGateway } from './cloudGateway';
+import { createCloudGateway } from '../../src/cloud/cloudGateway';
 import { FakeStore } from './fakes';
-import type { AuthUser } from './ports';
+import type { AuthUser } from '../../src/cloud/ports';
 
 const ALICE: AuthUser = { uid: 'alice', email: 'alice@webdrop.test' };
 

@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+/**
+ * The data selector (src/cloud/dataSelector.useQuery.ts): the fetch
+ * functions against an in-memory store, then the React Query hooks.
+ */
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   deviceDoc,
   deviceToFirestore,
@@ -22,13 +30,18 @@ import {
   sampleUser,
 } from '@webdrop/shared/firestore/testData';
 import {
+  CloudContext,
   LIST_DATA_TYPE,
   PAGE_SIZE,
   createDataSelector,
   getOptionTitle,
-} from './dataSelector';
-import { FakeStore } from './fakes';
-import type { AuthUser } from './ports';
+  useFetchDataSelector,
+  useFetchDefaultData,
+} from '../../src/cloud/dataSelector.useQuery';
+import { createCloud, type Cloud } from '../../src/cloud/index';
+import type { AuthUser } from '../../src/cloud/ports';
+import type { Storage } from '../../src/storage';
+import { FakeAuth, FakeStore } from './fakes';
 
 const ALICE: AuthUser = { uid: 'alice', email: 'alice@webdrop.test' };
 const OTHER_DEVICE = '1d2c3b4a-5f6e-4d7c-8b9a-0f1e2d3c4b5a';
@@ -245,5 +258,109 @@ describe('getOptionTitle', () => {
         direction: 'received',
       }),
     ).toBe('3 files from Windows PC');
+  });
+});
+
+describe('hooks', () => {
+  let auth: FakeAuth;
+  let cloud: Cloud;
+
+  afterEach(cleanup);
+
+  const memoryStorage = (): Storage => {
+    const map = new Map<string, string>();
+    return {
+      getString: k => map.get(k),
+      set: (k, v) => void map.set(k, v),
+      delete: k => void map.delete(k),
+      clearAll: () => map.clear(),
+    };
+  };
+
+  const wrapper = ({ children }: { children: ReactNode }) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    return createElement(
+      QueryClientProvider,
+      { client },
+      createElement(CloudContext.Provider, { value: cloud }, children),
+    );
+  };
+
+  beforeEach(async () => {
+    auth = new FakeAuth();
+    cloud = createCloud({
+      store,
+      auth,
+      storage: memoryStorage(),
+      isOnline: () => true,
+      log: () => {},
+    });
+    auth.user = { uid: 'alice', email: 'alice@webdrop.test' };
+    await store.set(
+      userDoc('alice'),
+      userToFirestore(sampleUser(), fakeAdapter),
+    );
+    for (let n = 1; n <= PAGE_SIZE + 5; n++) {
+      const r = recordAt(n);
+      await store.set(
+        transferDoc('alice', r.id),
+        transferToFirestore(r, fakeAdapter, NOW),
+      );
+    }
+    store.calls.length = 0;
+  });
+
+  it('useFetchDataSelector loads a page, then the next one', async () => {
+    const { result } = renderHook(
+      () => useFetchDataSelector({ listType: LIST_DATA_TYPE.TRANSFERS }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data!.pages[0].results).toHaveLength(PAGE_SIZE);
+    expect(result.current.hasNextPage).toBe(true);
+
+    await act(() => result.current.fetchNextPage());
+
+    await waitFor(() => expect(result.current.data!.pages).toHaveLength(2));
+    expect(result.current.data!.pages[1].results).toHaveLength(5);
+    expect(result.current.hasNextPage).toBe(false);
+  });
+
+  it('useFetchDefaultData loads one record', async () => {
+    const { result } = renderHook(
+      () => useFetchDefaultData({ listType: LIST_DATA_TYPE.USER }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(sampleUser());
+  });
+
+  it('a guest gets disabled queries and no request', async () => {
+    auth.user = null;
+    const { result } = renderHook(
+      () => useFetchDataSelector({ listType: LIST_DATA_TYPE.TRANSFERS }),
+      { wrapper },
+    );
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(result.current.data).toBeUndefined();
+    expect(store.calls).toEqual([]);
+  });
+
+  it('without Firebase (no cloud) the hooks stay idle', () => {
+    const { result } = renderHook(
+      () => useFetchDefaultData({ listType: LIST_DATA_TYPE.USER }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(
+            QueryClientProvider,
+            { client: new QueryClient() },
+            children,
+          ),
+      },
+    );
+    expect(result.current.fetchStatus).toBe('idle');
   });
 });

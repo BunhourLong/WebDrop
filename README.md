@@ -155,7 +155,8 @@ src/
   storage.ts            Storage contract (each app implements it)
   transfer/             chunker + compression (ArrayBuffer only)
   cloud/                CloudGateway + SessionManager over FirestorePort/AuthPort;
-                        data selector + React Query hooks for screens
+                        data selector + React Query hooks (dataSelector.useQuery.ts)
+tests/                  vitest, mirroring src/ (tests/cloud/fakes.ts: in-memory Firebase)
 ```
 
 ## apps/signalling
