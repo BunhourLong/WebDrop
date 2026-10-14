@@ -25,6 +25,9 @@ export default function App() {
           <a href="#/history" aria-current={history ? 'page' : undefined}>
             History
           </a>
+          <a href="#/history" aria-current={'page'}>
+            Setting
+          </a>
         </nav>
       </header>
       {!history ? (

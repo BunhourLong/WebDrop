@@ -232,7 +232,7 @@ a.row[href]:hover .name {
   border-bottom: 1px solid var(--ink);
   background: none;
   color: inherit;
-  font: 14.5px var(--sans);
+  font: 14.5px var(--serif);
 }
 
 /* The accent underline is the focus ring. */
