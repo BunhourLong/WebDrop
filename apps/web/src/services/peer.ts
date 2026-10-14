@@ -3,7 +3,7 @@
  * RTCPeerConnection (no dependency). The offerer opens the one ordered data
  * channel; the answerer receives it through `datachannel`.
  */
-import type { CreatePeer } from '@webdrop/client';
+import { LOW_WATER, type CreatePeer } from '@webdrop/client';
 import type { SessionDescription } from '@webdrop/shared';
 
 const toDescription = (d: RTCSessionDescriptionInit): SessionDescription => ({
@@ -20,6 +20,7 @@ export const createPeer: CreatePeer = ({ peerId, iceServers, handlers }) => {
   const wire = (c: RTCDataChannel) => {
     channel = c;
     c.binaryType = 'arraybuffer';
+    c.bufferedAmountLowThreshold = LOW_WATER;
     c.onopen = () => handlers.onOpen?.();
     c.onclose = () => handlers.onClose?.();
     c.onmessage = e => handlers.onData?.(e.data);
@@ -67,6 +68,18 @@ export const createPeer: CreatePeer = ({ peerId, iceServers, handlers }) => {
         throw new Error('services/peer: data channel not open');
       }
       channel.send(chunk);
+    },
+    get bufferedAmount() {
+      return channel?.bufferedAmount ?? 0;
+    },
+    drained() {
+      return new Promise(resolve =>
+        channel
+          ? channel.addEventListener('bufferedamountlow', () => resolve(), {
+              once: true,
+            })
+          : resolve(),
+      );
     },
     close() {
       channel?.close();

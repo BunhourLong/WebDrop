@@ -145,7 +145,9 @@ src/
                         (TODO: file transfers once transfer lands, GOAL 3.2)
   peer.ts               Peer contract (each app implements it)
   storage.ts            Storage contract (each app implements it)
-  transfer/             chunker + compression (ArrayBuffer only)
+  transfer/             framing (chunker), the send/receive engine with
+                        back-pressure + progress (transfer), compression stub
+                        (ArrayBuffer only)
 ```
 
 ## apps/signalling
@@ -182,10 +184,9 @@ grep -rn "npm i -w" apps
 | Dependency | Needed by | |
 |---|---|---|
 | `@react-native-firebase/app` + `/firestore` | `apps/app` `services/firebase/client.ts` | **native** — rebuild after; needs `google-services.json` / `GoogleService-Info.plist` |
-| `react-native-webrtc` | `apps/app` `services/webrtc/peer.ts` | **native** — rebuild after |
 
-The web `Peer` (`apps/web/src/services/peer.ts`) is implemented and needs no dependency: the
-browser has `RTCPeerConnection`. Storage is implemented on both apps (MMKV v4 +
+Both `Peer`s are implemented: web on the browser's `RTCPeerConnection` (no dependency), native
+on `react-native-webrtc` (native module: rebuild Android, `pod install` for iOS). Storage is implemented on both apps (MMKV v4 +
 `react-native-nitro-modules` on native, `localStorage` on web).
 
 The signalling handlers are **not** stubbed — the room/PIN/relay flow is wired

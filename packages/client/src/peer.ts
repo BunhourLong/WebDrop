@@ -37,6 +37,10 @@ export interface Peer {
   addIceCandidate(candidate: IceCandidate): Promise<void>;
 
   send(chunk: ArrayBuffer): void;
+  /** Bytes queued on the data channel, not yet sent. */
+  readonly bufferedAmount: number;
+  /** Resolves on the channel's `bufferedamountlow` (threshold LOW_WATER). */
+  drained(): Promise<void>;
   close(): void;
 }
 

@@ -1,32 +1,113 @@
 /**
- * Splits a file into ordered chunks for the data channel and reassembles them
- * on the far side. Platform-agnostic: operates on ArrayBuffer only, so the
- * same code runs on Android and web.
+ * Data channel framing (DESIGN §2.1, CO-7). Every message is one ArrayBuffer
+ * whose first byte is its kind:
  *
- * Stub.
+ *   chunk     0 | fileId (36 ASCII) | index u32 | totalChunks u32 | payload
+ *   progress  1 | percent f64 | speed f64 | secondsLeft f64   (receiver → sender)
+ *   done      2                                            (sender: all sent; receiver: all saved)
+ *   cancel    3
+ *   error     4 | code u8
+ *
+ * ArrayBuffer only (no TextEncoder/TextDecoder): the same code runs on Hermes.
  */
-export interface ChunkMeta {
-  transferId: string;
-  index: number;
-  total: number;
-  size: number;
-}
+export const CHUNK_SIZE = 65_536;
 
-export interface Chunk {
-  meta: ChunkMeta;
+export const TRANSFER_ERRORS = ['HASH_MISMATCH', 'CHANNEL_LOST'] as const;
+export type TransferError = (typeof TRANSFER_ERRORS)[number];
+
+export interface ChunkFrame {
+  kind: 'chunk';
+  fileId: string;
+  index: number;
+  totalChunks: number;
   data: ArrayBuffer;
 }
 
-export interface ChunkerOptions {
-  /** Bytes per chunk. Keep under the data channel's max message size. */
-  chunkSize: number;
+export type Frame =
+  | ChunkFrame
+  | { kind: 'progress'; percent: number; speed: number; secondsLeft: number }
+  | { kind: 'done' }
+  | { kind: 'cancel' }
+  | { kind: 'error'; code: TransferError };
+
+const KINDS = ['chunk', 'progress', 'done', 'cancel', 'error'] as const;
+const ID_LENGTH = 36; // a UUID string
+const CHUNK_HEADER = 1 + ID_LENGTH + 4 + 4;
+
+/** 0 chunks for an empty file: the offer already says it exists. */
+export function* chunksOf(
+  fileId: string,
+  file: ArrayBuffer,
+): Generator<ChunkFrame> {
+  const totalChunks = Math.ceil(file.byteLength / CHUNK_SIZE);
+  for (let index = 0; index < totalChunks; index++) {
+    const start = index * CHUNK_SIZE;
+    const data = file.slice(start, start + CHUNK_SIZE);
+    yield { kind: 'chunk', fileId, index, totalChunks, data };
+  }
 }
 
-export interface Chunker {
-  split(transferId: string, data: ArrayBuffer): Iterable<Chunk>;
-  join(chunks: Chunk[]): ArrayBuffer;
+export function encodeFrame(frame: Frame): ArrayBuffer {
+  const kind = KINDS.indexOf(frame.kind);
+  switch (frame.kind) {
+    case 'chunk': {
+      const out = new Uint8Array(CHUNK_HEADER + frame.data.byteLength);
+      const view = new DataView(out.buffer);
+      out[0] = kind;
+      for (let i = 0; i < ID_LENGTH; i++) {
+        out[1 + i] = frame.fileId.charCodeAt(i);
+      }
+      view.setUint32(1 + ID_LENGTH, frame.index);
+      view.setUint32(1 + ID_LENGTH + 4, frame.totalChunks);
+      out.set(new Uint8Array(frame.data), CHUNK_HEADER);
+      return out.buffer;
+    }
+    case 'progress': {
+      const view = new DataView(new ArrayBuffer(25));
+      view.setUint8(0, kind);
+      view.setFloat64(1, frame.percent);
+      view.setFloat64(9, frame.speed);
+      view.setFloat64(17, frame.secondsLeft);
+      return view.buffer;
+    }
+    case 'error':
+      return Uint8Array.of(kind, TRANSFER_ERRORS.indexOf(frame.code)).buffer;
+    default:
+      return Uint8Array.of(kind).buffer;
+  }
 }
 
-export function createChunker(_options: ChunkerOptions): Chunker {
-  throw new Error('transfer/chunker: not implemented');
+/** `undefined` for anything malformed: the bytes come from the other device. */
+export function decodeFrame(buffer: ArrayBuffer): Frame | undefined {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  switch (KINDS[bytes[0]]) {
+    case 'chunk':
+      if (bytes.length < CHUNK_HEADER) return undefined;
+      return {
+        kind: 'chunk',
+        fileId: String.fromCharCode(...bytes.subarray(1, 1 + ID_LENGTH)),
+        index: view.getUint32(1 + ID_LENGTH),
+        totalChunks: view.getUint32(1 + ID_LENGTH + 4),
+        data: buffer.slice(CHUNK_HEADER),
+      };
+    case 'progress':
+      if (bytes.length !== 25) return undefined;
+      return {
+        kind: 'progress',
+        percent: view.getFloat64(1),
+        speed: view.getFloat64(9),
+        secondsLeft: view.getFloat64(17),
+      };
+    case 'done':
+      return { kind: 'done' };
+    case 'cancel':
+      return { kind: 'cancel' };
+    case 'error': {
+      const code = TRANSFER_ERRORS[bytes[1]];
+      return code && { kind: 'error', code };
+    }
+    default:
+      return undefined;
+  }
 }

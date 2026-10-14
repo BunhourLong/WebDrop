@@ -30,6 +30,7 @@ export function registerSignalingHandlers(
       roomId: input.roomId,
       from: socket.data.peerId,
       description: input.description,
+      ...(input.offer && { offer: input.offer }),
     });
     ack(ok(null));
   });

@@ -1,11 +1,18 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { LOW_WATER } from '@webdrop/client';
 import { createPeer } from './peer';
 
 // jsdom has no WebRTC: a fake with just what peer.ts touches.
 class FakeChannel {
   binaryType = 'blob';
   readyState = 'connecting';
+  bufferedAmount = 0;
+  bufferedAmountLowThreshold = 0;
   sent: ArrayBuffer[] = [];
+  low = new EventTarget();
+  addEventListener(type: string, listener: () => void, options: object) {
+    this.low.addEventListener(type, listener, options);
+  }
   onopen?: () => void;
   onmessage?: (e: { data: ArrayBuffer }) => void;
   send(chunk: ArrayBuffer) {
@@ -75,4 +82,23 @@ test('answerer takes the channel the offerer opened', () => {
   expect(channel.binaryType).toBe('arraybuffer');
   channel.onopen?.();
   expect(onOpen).toHaveBeenCalled();
+});
+
+test('back-pressure: bufferedAmount, and drained() waits for bufferedamountlow', async () => {
+  vi.stubGlobal('RTCPeerConnection', FakePC);
+  const peer = createPeer({ peerId: 'b', iceServers: [], handlers: {} });
+  await peer.createOffer();
+  const { channel } = FakePC.last;
+  expect(channel.bufferedAmountLowThreshold).toBe(LOW_WATER);
+
+  channel.bufferedAmount = 2_000_000;
+  expect(peer.bufferedAmount).toBe(2_000_000);
+
+  let drained = false;
+  const waiting = peer.drained().then(() => (drained = true));
+  await Promise.resolve();
+  expect(drained).toBe(false);
+  channel.low.dispatchEvent(new Event('bufferedamountlow'));
+  await waiting;
+  expect(drained).toBe(true);
 });
