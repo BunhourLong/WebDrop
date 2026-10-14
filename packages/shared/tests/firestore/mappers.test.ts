@@ -9,7 +9,7 @@ import {
   transferToFirestore,
   userFromFirestore,
   userToFirestore,
-} from './mappers';
+} from '../../src/firestore/mappers';
 import {
   DEVICE_UUID,
   FakeTimestamp,

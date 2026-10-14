@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { CLOCK_SKEW_MS, MAX_FILES_PER_OFFER } from './constants';
+import {
+  CLOCK_SKEW_MS,
+  MAX_FILES_PER_OFFER,
+} from '../../src/firestore/constants';
 import {
   deviceIdentitySchema,
   historyRecordSchema,
   historyRecordWriteSchema,
   trustedPairSchema,
   userAccountSchema,
-} from './schemas';
+} from '../../src/firestore/schemas';
 import {
   NOW,
   sampleDevice,

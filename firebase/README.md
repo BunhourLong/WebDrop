@@ -23,7 +23,9 @@ firebase/
     admin.ts                     Admin SDK helpers
   tests/                         rules R1-R9, seed and purge tests
 packages/shared/src/firestore/   constants, paths, zod schemas, mappers
-packages/client/src/cloud/       CloudGateway, SessionManager, ports
+packages/shared/tests/firestore/ their tests + testData (sample records)
+packages/client/src/cloud/       CloudGateway, SessionManager, ports, data selector
+packages/client/tests/cloud/     their tests + fakes (in-memory Firebase)
 apps/web/src/services/firebase/  web SDK ports + emulator tests
 apps/app/app/services/firebase/  React Native Firebase ports + jest tests
 ```

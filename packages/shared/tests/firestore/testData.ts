@@ -2,14 +2,14 @@
  * Valid sample records and a fake timestamp adapter, for this package's
  * tests and firebase/tests. Not exported from the package index.
  */
-import type { TimestampAdapter } from './mappers';
+import type { TimestampAdapter } from '../../src/firestore/mappers';
 import type {
   DeviceIdentity,
   FileDescriptor,
   HistoryRecord,
   TrustedPair,
   UserAccount,
-} from './schemas';
+} from '../../src/firestore/schemas';
 
 export class FakeTimestamp {
   constructor(readonly ms: number) {}
