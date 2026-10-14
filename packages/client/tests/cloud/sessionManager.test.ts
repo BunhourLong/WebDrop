@@ -7,9 +7,12 @@ import {
   sampleDevice,
   samplePair,
 } from '@webdrop/shared/firestore/testData';
-import { createCloudGateway } from './cloudGateway';
+import { createCloudGateway } from '../../src/cloud/cloudGateway';
 import { FakeAuth, FakeStore } from './fakes';
-import { SessionError, createSessionManager } from './sessionManager';
+import {
+  SessionError,
+  createSessionManager,
+} from '../../src/cloud/sessionManager';
 
 let store: FakeStore;
 let auth: FakeAuth;

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { DEVICE_KEY, loadDevice, saveDeviceLabel, uuidV4 } from './device';
-import type { Storage } from './storage';
+import { DEVICE_KEY, loadDevice, saveDeviceLabel, uuidV4 } from '../src/device';
+import type { Storage } from '../src/storage';
 
 const fresh = {
   label: 'Web browser',

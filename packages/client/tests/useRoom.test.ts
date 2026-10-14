@@ -10,15 +10,15 @@ import {
   createSignallingClient,
   SignallingError,
   type SignallingClient,
-} from './signaling.client';
-import { loadDevice } from './device';
-import { loadHistory } from './history';
-import type { Storage } from './storage';
-import { TRUSTED_KEY } from './trusted';
-import { useRoom, type Device } from './useRoom';
+} from '../src/signaling.client';
+import { loadDevice } from '../src/device';
+import { loadHistory } from '../src/history';
+import type { Storage } from '../src/storage';
+import { TRUSTED_KEY } from '../src/trusted';
+import { useRoom, type Device } from '../src/useRoom';
 
-vi.mock('./signaling.client', async importOriginal => ({
-  ...(await importOriginal<typeof import('./signaling.client')>()),
+vi.mock('../src/signaling.client', async importOriginal => ({
+  ...(await importOriginal<typeof import('../src/signaling.client')>()),
   createSignallingClient: vi.fn(),
 }));
 

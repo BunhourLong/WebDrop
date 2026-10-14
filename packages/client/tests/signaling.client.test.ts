@@ -1,6 +1,9 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { SCHEMA_VERSION } from '@webdrop/shared';
-import { createSignallingClient, SignallingError } from './signaling.client';
+import {
+  createSignallingClient,
+  SignallingError,
+} from '../src/signaling.client';
 
 // vi.mock is hoisted above the imports, so its socket must be too.
 const { mockHandlers, mockSocket } = vi.hoisted(() => {

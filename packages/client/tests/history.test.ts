@@ -6,8 +6,8 @@ import {
   historyText,
   loadHistory,
   type HistoryEntry,
-} from './history';
-import type { Storage } from './storage';
+} from '../src/history';
+import type { Storage } from '../src/storage';
 
 const entry: HistoryEntry = {
   kind: 'pairing',

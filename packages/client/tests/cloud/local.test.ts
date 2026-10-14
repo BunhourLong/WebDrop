@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { DEVICE_KEY } from '../device';
-import { HISTORY_KEY } from '../history';
-import type { Storage } from '../storage';
-import { TRUSTED_KEY } from '../trusted';
+import { DEVICE_KEY } from '../../src/device';
+import { HISTORY_KEY } from '../../src/history';
+import type { Storage } from '../../src/storage';
+import { TRUSTED_KEY } from '../../src/trusted';
 import {
   clearGuestData,
   localDeviceIdentity,
   localTrustedPairs,
-} from './local';
+} from '../../src/cloud/local';
 
 const memory = (
   init: Record<string, unknown> = {},
