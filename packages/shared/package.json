@@ -9,7 +9,7 @@
     ".": "./src/index.ts",
     "./events": "./src/events.ts",
     "./firestore": "./src/firestore/index.ts",
-    "./firestore/testData": "./src/firestore/testData.ts"
+    "./firestore/testData": "./tests/firestore/testData.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
