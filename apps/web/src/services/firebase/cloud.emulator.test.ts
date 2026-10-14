@@ -13,6 +13,7 @@ import {
 import {
   DEVICE_KEY,
   HISTORY_KEY,
+  LIST_DATA_TYPE,
   TRUSTED_KEY,
   createCloud,
   type Cloud,
@@ -335,6 +336,33 @@ describe('signed in', () => {
     expect(
       all.every((r, i) => i === 0 || all[i - 1].finishedAt > r.finishedAt),
     ).toBe(true);
+  });
+
+  it('data selector: pages on a Timestamp cursor and reads one record', async () => {
+    const s = setup();
+    const { uid } = await signedUp(s);
+    await seedTransfers(s, uid, 120);
+    const q = { listType: LIST_DATA_TYPE.TRANSFERS } as const;
+
+    const pages = [await s.cloud.selector.fetchList(q)];
+    while (pages[pages.length - 1].next !== null)
+      pages.push(
+        await s.cloud.selector.fetchList(q, pages[pages.length - 1].next),
+      );
+
+    expect(pages.map(p => p.results.length)).toEqual([50, 50, 20]);
+    const ids = pages.flatMap(p => p.results.map(r => r.id));
+    expect(new Set(ids).size).toBe(120);
+    expect(ids[0]).toBe(uuid(120));
+
+    const user = await s.cloud.selector.fetchOne({
+      listType: LIST_DATA_TYPE.USER,
+    });
+    expect(user).toMatchObject({ uid, email });
+    const device = await s.cloud.selector.fetchOne({
+      listType: LIST_DATA_TYPE.DEVICES,
+    });
+    expect(device).toMatchObject({ deviceUuid: DEVICE_UUID });
   });
 });
 

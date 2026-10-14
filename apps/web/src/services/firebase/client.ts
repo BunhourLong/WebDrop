@@ -29,6 +29,7 @@ import {
   collection,
   connectFirestoreEmulator,
   doc,
+  getDoc,
   getDocFromServer,
   getDocs,
   getDocsFromServer,
@@ -135,6 +136,17 @@ export function createWebFirebase({
     async getFromServer(path) {
       const snap = await getDocFromServer(doc(db, path));
       return snap.exists() ? snap.data() : null;
+    },
+
+    async get(path) {
+      const snap = await getDoc(doc(db, path));
+      return snap.exists()
+        ? {
+            id: snap.id,
+            data: snap.data(),
+            pending: snap.metadata.hasPendingWrites,
+          }
+        : null;
     },
 
     async query(path, q, opts) {

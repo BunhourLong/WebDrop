@@ -154,7 +154,8 @@ src/
   peer.ts               Peer contract (each app implements it)
   storage.ts            Storage contract (each app implements it)
   transfer/             chunker + compression (ArrayBuffer only)
-  cloud/                CloudGateway + SessionManager over FirestorePort/AuthPort
+  cloud/                CloudGateway + SessionManager over FirestorePort/AuthPort;
+                        data selector + React Query hooks for screens
 ```
 
 ## apps/signalling
