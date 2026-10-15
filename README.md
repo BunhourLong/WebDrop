@@ -122,6 +122,7 @@ src/
   index.css
   environment.ts     SIGNALLING_URL
   device.ts          this browser's identity (OS from the user agent)
+  useActiveTab.ts    Web Lock: only one tab per browser joins the room
   screens/<Name>/    <Name>Container.tsx + <Name>Screen.tsx, same pattern as apps/app
   screens/History/   pairing history list; a row links to screens/HistoryDetail (one device)
   components/        PairingPanel (UC-2: show / type the PIN, outcome), HistoryRow
