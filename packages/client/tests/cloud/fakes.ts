@@ -136,6 +136,10 @@ export class FakeAuth implements AuthPort {
   currentUser() {
     return this.user;
   }
+  async signInAnonymously() {
+    this.calls.push('signInAnonymously');
+    return (this.user = { uid: `anon-${this.accounts.size + 1}`, email: null });
+  }
   async signUp(email: string, password: string) {
     this.calls.push('signUp');
     if (this.accounts.has(email)) throw { code: 'auth/email-already-in-use' };
@@ -156,12 +160,12 @@ export class FakeAuth implements AuthPort {
   }
   async reauthenticate(password: string) {
     this.calls.push('reauthenticate');
-    const a = this.user && this.accounts.get(this.user.email);
+    const a = this.user?.email && this.accounts.get(this.user.email);
     if (!a || a.password !== password) throw { code: 'auth/wrong-password' };
   }
   async deleteCurrentUser() {
     this.calls.push('deleteCurrentUser');
-    if (this.user) this.accounts.delete(this.user.email);
+    if (this.user?.email) this.accounts.delete(this.user.email);
     this.user = null;
   }
 }

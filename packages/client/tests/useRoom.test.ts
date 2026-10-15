@@ -6,6 +6,8 @@ import {
   type Peer,
   type ServerToClientEvents,
 } from '@webdrop/shared';
+import { pairingDoc } from '@webdrop/shared/firestore';
+import { createCloud } from '../src/cloud';
 import {
   createSignallingClient,
   SignallingError,
@@ -16,6 +18,7 @@ import { loadHistory } from '../src/history';
 import type { Storage } from '../src/storage';
 import { TRUSTED_KEY } from '../src/trusted';
 import { useRoom, type Device } from '../src/useRoom';
+import { FakeAuth, FakeStore } from './cloud/fakes';
 
 vi.mock('../src/signaling.client', async importOriginal => ({
   ...(await importOriginal<typeof import('../src/signaling.client')>()),
@@ -330,4 +333,39 @@ test('tells the hooks about a new trusted peer and a saved rename', async () => 
   act(() => result.current.rename('x'));
   await waitFor(() => expect(result.current.error).toBe('BAD_REQUEST'));
   expect(hooks.onRenamed).toHaveBeenCalledTimes(1);
+});
+
+test('a finished pairing is saved locally and uploaded with the same id', async () => {
+  const client = fakeClient();
+  const self = loadDevice(storage, device); // this install's own UUID
+  const store = new FakeStore();
+  const auth = new FakeAuth();
+  auth.user = { uid: 'anon-1', email: null };
+  const cloud = createCloud({
+    store,
+    auth,
+    storage,
+    isOnline: () => true,
+    log: () => {},
+  });
+  const { result } = renderHook(() =>
+    useRoom('http://test', device, storage, cloud.roomHooks),
+  );
+  client.push([peer, other]);
+
+  client.emit('pairing:request', { from: 'b' });
+  act(() => result.current.closePairing('b'));
+
+  const [entry] = loadHistory(storage);
+  expect(entry.id).toMatch(/^[0-9a-f-]{36}$/);
+  await waitFor(() =>
+    expect(store.docs.get(pairingDoc('anon-1', entry.id!))).toMatchObject({
+      deviceUuid: self.deviceUuid,
+      peerUuid: other.deviceUuid,
+      peerLabel: 'Pixel',
+      peerPlatform: 'android',
+      role: 'receiver',
+      outcome: 'closed',
+    }),
+  );
 });

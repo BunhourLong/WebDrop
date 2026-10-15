@@ -43,3 +43,14 @@ export function trustPeer(
   storage.set(TRUSTED_KEY, JSON.stringify(trusted));
   return trusted;
 }
+
+/** Merges `peers` in; for a peer known to both, the newer `lastUsedAt` wins. */
+export function mergeTrusted(storage: Storage, peers: TrustedPeers): void {
+  const trusted = loadTrusted(storage);
+  for (const [uuid, peer] of Object.entries(peers)) {
+    if (!trusted[uuid] || peer.lastUsedAt > trusted[uuid].lastUsedAt) {
+      trusted[uuid] = peer;
+    }
+  }
+  storage.set(TRUSTED_KEY, JSON.stringify(trusted));
+}

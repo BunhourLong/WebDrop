@@ -61,9 +61,11 @@ service cloud.firestore {
       return d.size() == keys.size() && d.keys().hasAll(keys);
     }
 
+    // An anonymous user (every device starts as one) has no email in its
+    // token, so its email must be null.
     function validUser(d) {
       return hasExactly(d, ['email', 'displayName', 'createdAt'])
-        && d.email == request.auth.token.email
+        && d.email == request.auth.token.get('email', null)
         && isDisplayName(d.displayName)
         && d.createdAt is timestamp;
     }
@@ -118,6 +120,20 @@ service cloud.firestore {
         && d.fileCount == d.files.size();
     }
 
+    function validPairing(d) {
+      return hasExactly(d, [
+          'deviceUuid', 'peerUuid', 'peerLabel', 'peerPlatform', 'role',
+          'outcome', 'at'
+        ])
+        && isUuid(d.deviceUuid)
+        && isUuid(d.peerUuid)
+        && isLabel(d.peerLabel)
+        && isPlatform(d.peerPlatform)
+        && d.role in ['sender', 'receiver']
+        && d.outcome in ['paired', 'closed', 'expired', 'attempts', 'cancelled', 'left']
+        && d.at is timestamp
+        && d.at <= request.time + duration.value(300000, 'ms');
+    }
 
     // ------------------------------------------------------------ users
 
@@ -173,6 +189,18 @@ service cloud.firestore {
         allow update: if isOwner(uid)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uploadedAt'])
           && request.resource.data.uploadedAt == request.time;
+        allow delete: if isOwner(uid);
+      }
+
+      // --------------------------------------------------------- pairings
+
+      // One PIN pairing attempt, write-once.
+      match /pairings/{pairingId} {
+        allow get: if isOwner(uid);
+        allow list: if limitedList(uid);
+        allow create: if isOwner(uid)
+          && isUuid(pairingId)
+          && validPairing(request.resource.data);
         allow delete: if isOwner(uid);
       }
     }

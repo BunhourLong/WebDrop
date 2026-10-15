@@ -18,6 +18,7 @@ import {
   deleteUser,
   getAuth,
   reauthenticateWithCredential,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
   type Auth,
@@ -85,7 +86,7 @@ export type WebFirebase = {
 };
 
 const toAuthUser = (u: User | null): AuthUser | null =>
-  u ? { uid: u.uid, email: u.email ?? '' } : null;
+  u ? { uid: u.uid, email: u.email } : null;
 
 export function createWebFirebase({
   config,
@@ -205,6 +206,9 @@ export function createWebFirebase({
   const authPort: AuthPort = {
     ready: () => auth.authStateReady(),
     currentUser: () => toAuthUser(auth.currentUser),
+    async signInAnonymously() {
+      return toAuthUser((await signInAnonymously(auth)).user)!;
+    },
     async signUp(email, password) {
       return toAuthUser(
         (await createUserWithEmailAndPassword(auth, email, password)).user,

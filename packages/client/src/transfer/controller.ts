@@ -18,6 +18,7 @@ import type {
   IncomingOfferPayload,
   PeerId,
   RoomId,
+  RoomState,
   TransferOffer,
 } from '@webdrop/shared';
 import { uuidV4 } from '../device';
@@ -32,6 +33,8 @@ import {
 } from './transfer';
 
 export const OFFER_TTL_MS = 60_000;
+/** Descriptions exchanged but no channel: the other side cancelled (CO-9). */
+export const OPEN_TIMEOUT_MS = 5_000;
 
 /** Peers each signalling client is transferring with right now. */
 const active = new WeakMap<SignallingClient, Set<PeerId>>();
@@ -82,6 +85,7 @@ function link(
   busy.add(remote);
   let ended = false;
   let held: IceCandidate[] | undefined = [];
+  let opening: ReturnType<typeof setTimeout> | undefined;
   // A failed relay or a bad candidate just isn't used; if the connection
   // can't form, the channel never opens.
   const relay = (candidate: IceCandidate) =>
@@ -89,13 +93,20 @@ function link(
   const onIce = ({ from, candidate }: IncomingIcePayload) => {
     if (from === remote) peer.addIceCandidate(candidate).catch(() => {});
   };
+  // REQ-21: the server drops a vanished device within ~4 s (heartbeat).
+  const onPeers = ({ peers }: RoomState) => {
+    if (!peers.some(p => p.id === remote)) finish('CHANNEL_LOST');
+  };
 
   const peer = createPeer({
     peerId: remote,
     iceServers,
     handlers: {
       onIceCandidate: c => (held ? held.push(c) : relay(c)),
-      onOpen: handlers.onOpen,
+      onOpen() {
+        clearTimeout(opening);
+        handlers.onOpen?.();
+      },
       onData: handlers.onData,
       onClose() {
         peer.close();
@@ -104,13 +115,16 @@ function link(
     },
   });
   client.socket.on('signal:ice-candidate', onIce);
+  client.socket.on('room:peers', onPeers);
 
   /** `keepOpen`: the receiver's last `done` must reach the sender, who closes. */
   function finish(outcome: TransferOutcome, keepOpen = false) {
     if (ended) return;
     ended = true;
+    clearTimeout(opening);
     busy.delete(remote);
     client.socket.off('signal:ice-candidate', onIce);
+    client.socket.off('room:peers', onPeers);
     if (!keepOpen) peer.close();
     handlers.onEnd(outcome);
   }
@@ -122,6 +136,7 @@ function link(
     releaseIce() {
       held?.forEach(relay);
       held = undefined;
+      opening = setTimeout(() => finish('CHANNEL_LOST'), OPEN_TIMEOUT_MS);
     },
   };
 }

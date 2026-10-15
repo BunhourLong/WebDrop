@@ -2,15 +2,21 @@
  * The cloud data layer (SP4). Each app builds one with its own SDK ports:
  *   apps/web/src/services/firebase, apps/app/app/services/firebase.
  *
- * INTEGRATION NOTE (SP4 HistoryLogger, not built yet): when transfer history
+ * Every device has a session: `session.start()` signs in anonymously when
+ * there is none (Oct 15), so pairs, pairings and renames reach the cloud
+ * with no account. Local storage stays the screens' source and is a cache:
+ * writes go local first, and `start()` pulls this device's cloud data in.
+ *
+ * INTEGRATION NOTE (HistoryLogger, not built yet): when transfer history
  * lands (GOAL 3.2), `HistoryLogger.record(record)` should save the record
- * locally as now, then, only when `cloud.session.isSignedIn()`, call
- * `cloud.gateway.uploadTransfer(record)` without awaiting it, and
- * `cloud.gateway.onSynced(record.id, ...)` to flip its `synced` flag. Guest
- * records stay local and are never uploaded, not even on a later sign-in
- * (REQ-10, D5).
+ * locally, then call `cloud.gateway.uploadTransfer(record)` without awaiting
+ * it, and `cloud.gateway.onSynced(record.id, ...)` to flip its `synced` flag.
  */
-import { trustedPairSchema } from '@webdrop/shared/firestore';
+import {
+  pairingRecordSchema,
+  trustedPairSchema,
+} from '@webdrop/shared/firestore';
+import type { HistoryEntry } from '../history';
 import type { Storage } from '../storage';
 import type { TrustedPeer } from '../trusted';
 import { createCloudGateway, type CloudGateway } from './cloudGateway';
@@ -19,6 +25,7 @@ import {
   clearGuestData,
   localDeviceIdentity,
   localTrustedPairs,
+  mergeCloudIntoLocal,
 } from './local';
 import type { AuthPort, FirestorePort } from './ports';
 import { createSessionManager, type SessionManager } from './sessionManager';
@@ -35,6 +42,8 @@ export type RoomHooks = {
   onTrusted?(peerUuid: string, peer: TrustedPeer): void;
   /** This device's new label was saved. */
   onRenamed?(label: string): void;
+  /** A pairing ended and was saved to the local history. */
+  onHistory?(entry: HistoryEntry): void;
 };
 
 export type Cloud = {
@@ -79,6 +88,12 @@ export function createCloud({
     localDevice,
     localPairs: () => localTrustedPairs(storage),
     clearGuestData: () => clearGuestData(storage),
+    saveToLocal: (pairs, pairings) => {
+      const device = localDevice();
+      if (device) {
+        mergeCloudIntoLocal(storage, device.deviceUuid, pairs, pairings);
+      }
+    },
     isOnline,
     log,
     now,
@@ -104,6 +119,23 @@ export function createCloud({
       gateway
         .upsertDevice({ ...device, lastSeenAt: now() })
         .catch(err => log('upsertDevice failed', err));
+    },
+    onHistory(entry) {
+      const device = localDevice();
+      const record = pairingRecordSchema.safeParse({
+        id: entry.id,
+        deviceUuid: device?.deviceUuid,
+        peerUuid: entry.deviceUuid,
+        peerLabel: entry.label.trim(),
+        peerPlatform: entry.platform,
+        role: entry.role,
+        outcome: entry.outcome,
+        at: entry.at,
+      });
+      if (!record.success) return;
+      gateway
+        .uploadPairing(record.data)
+        .catch(err => log('uploadPairing failed', err));
     },
   };
   const selector = createDataSelector({

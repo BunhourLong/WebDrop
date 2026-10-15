@@ -20,3 +20,8 @@ export const transfersCol = (uid: string) =>
   `${userDoc(uid)}/${COLLECTIONS.transfers}`;
 export const transferDoc = (uid: string, transferId: string) =>
   `${transfersCol(uid)}/${transferId}`;
+
+export const pairingsCol = (uid: string) =>
+  `${userDoc(uid)}/${COLLECTIONS.pairings}`;
+export const pairingDoc = (uid: string, pairingId: string) =>
+  `${pairingsCol(uid)}/${pairingId}`;

@@ -1,8 +1,10 @@
 # Firebase (SP4)
 
-Cloud Firestore + Firebase Auth for WebDrop: signed-in users get their
-devices, trusted pairs and transfer history in the cloud; guests keep
-everything on the device. This folder holds the Security Rules, indexes, the
+Cloud Firestore + Firebase Auth for WebDrop: every device signs in
+anonymously on start (no account needed, D16), so its device, trusted pairs,
+pairing history and transfer history go to the cloud; local storage stays as
+the screens' cache (D18). Email sign-in is for later and should link the
+anonymous account. This folder holds the Security Rules, indexes, the
 emulator seed, the admin purge script and their tests. The client side lives
 in `packages/client/src/cloud` (logic) and each app's `services/firebase`
 (SDK wiring).
@@ -47,7 +49,7 @@ and epoch milliseconds in the app; the shared mappers convert.
 | Field | Type | Rule |
 |---|---|---|
 | doc id | string | `== request.auth.uid` |
-| email | string | `== request.auth.token.email` |
+| email | string or null | `== request.auth.token.email`; null for an anonymous user (no email in the token) |
 | displayName | string or null | null, or 1–40 chars, no leading/trailing whitespace |
 | createdAt | timestamp | immutable |
 
@@ -93,6 +95,19 @@ Each file: `name` 1–255 chars, `sizeBytes` int ≥ 0, `mimeType` 0–255 chars
 check the list, not each file** (see D7 below); the shared zod schema checks
 every file before any write.
 
+**`users/{uid}/pairings/{pairingId}`** (PairingRecord). Write-once; one PIN
+pairing attempt, logged when it ends.
+
+| Field | Type | Rule |
+|---|---|---|
+| doc id | string | UUID v4 (= the local history entry's id) |
+| deviceUuid, peerUuid | string | UUID v4 (this device, the other one) |
+| peerLabel | string | 1–40 |
+| peerPlatform | string | `Platform` |
+| role | string | `sender` (showed the PIN) \| `receiver` |
+| outcome | string | `paired \| closed \| expired \| attempts \| cancelled \| left` (`closed` = this device cancelled or declined) |
+| at | timestamp | ≤ server time + 5 minutes |
+
 Not stored: `HistoryRecord.synced` (from `hasPendingWrites`),
 `FileDescriptor.fileId`, `FileDescriptor.compressed`.
 
@@ -117,7 +132,7 @@ per-document index-entry limit).
 | D2 | Production database: Firestore Native mode in `asia-southeast1` (Singapore). Permanent. |
 | D3 | `demo-webdrop` for the emulators; `.firebaserc` aliases `dev` and `prod`. |
 | D4 | `CloudGateway.upsertDevice` is one merge write that always sends the local `createdAt`, so create and update are the same idempotent write. Called after sign-up, sign-in, on start with a session, and after a rename. |
-| D5 | On sign-in, the guest's trusted pairs are uploaded in one batch. Guest history never is. |
+| D5 | On sign-in (anonymous included), the device's local trusted pairs are uploaded in one batch. Pairing history is uploaded as each pairing ends (D17); entries logged before Oct 15 have no id and stay local. |
 | D6 | `MAX_FILES_PER_OFFER = 100`: the shared schema and the rules enforce it; the transfer-offer schema and `sendFiles` will too (SP3 TODO). |
 | D7 | Rules can't loop and evaluate at most 1,000 expressions per request. Measured on the emulator: 10 files fit with every per-file check, 73 with a sha256 regex only, 170 with none. So the rules check `files` as a whole (1–100, `fileCount`), and per-file contents are enforced by the shared zod schema only. The cap stays 100. |
 | D8 | `Timestamp` in Firestore, ms in the app; event times come from the device clock. |
@@ -128,6 +143,9 @@ per-document index-entry limit).
 | D13 | Every list query has `limit` ≤ 100 (the rules deny others); History pages on `finishedAt`. |
 | D14 | Clients trim labels and names; the rules reject leading/trailing whitespace. |
 | D15 | `sha256` is stored lowercase; the mapper lowercases. |
+| D16 | (Oct 15, the user) No guest mode: `SessionManager.start()` signs in anonymously when there is no session, then syncs like a sign-in. A users doc then has `email: null` (rules: `token.get('email', null)`). Needs **Anonymous** enabled in the console. Signing in with email later switches uid; linking the anonymous account (`linkWithCredential`) is the to-do when a sign-in screen lands. |
+| D17 | (Oct 15) `pairings` collection: `useRoom` saves each finished pairing locally with a new UUID, then `roomHooks.onHistory` uploads it under that id. |
+| D18 | (Oct 15) Local storage is a cache: screens read it; `start()` and sign-in pull this device's trusted pairs (newer `lastUsedAt` wins) and pairings (by id, this device only) into it. One page each (`QUERY_LIMIT_MAX`). |
 
 Limits live in `packages/shared/src/firestore/constants.ts`. The rules are
 generated from them, so change a limit there, then run
@@ -195,7 +213,7 @@ Google account.
    `webdrop-dev` and `webdrop-prod`, on the **Spark** plan (no billing).
 2. In each: **Build > Firestore Database > Create database**, Standard edition,
    location **`asia-southeast1`** (permanent), production mode.
-3. **Build > Authentication > Sign-in method**: enable **Email/Password**.
+3. **Build > Authentication > Sign-in method**: enable **Anonymous** (every device signs in this way, D16) and **Email/Password**.
 4. Register the **web app** (Project settings > Add app > Web) and copy its
    config into `apps/web/.env` (see `apps/web/.env.example`).
 5. Register the **Android app** with package name **`com.webdrop`**, download

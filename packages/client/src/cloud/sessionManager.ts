@@ -3,7 +3,11 @@
  * sign-out and account deletion. A device without a session is a guest and
  * keeps everything local.
  */
-import type { DeviceIdentity, TrustedPair } from '@webdrop/shared/firestore';
+import type {
+  DeviceIdentity,
+  PairingRecord,
+  TrustedPair,
+} from '@webdrop/shared/firestore';
 import type { CloudGateway } from './cloudGateway';
 import {
   errorCode,
@@ -83,7 +87,9 @@ export type DeleteAccountResult = {
 export interface SessionManager {
   /**
    * On app start: waits for a persisted session and, if there is one, makes
-   * sure the users doc exists and refreshes the device doc (D4).
+   * sure the users doc exists and refreshes the device doc (D4). Without one
+   * it signs in anonymously and syncs as after a sign-in, so every device
+   * reaches the cloud with no account (user decision, Oct 15).
    */
   start(): Promise<void>;
   signUp(email: string, password: string): Promise<Session>;
@@ -111,6 +117,8 @@ export type SessionManagerOptions = {
   /** The guest's trusted pairs, uploaded on sign-in (D5). Never history. */
   localPairs: () => TrustedPair[];
   clearGuestData: () => void;
+  /** Saves the cloud's pairs and pairings of this device into local storage. */
+  saveToLocal?: (pairs: TrustedPair[], pairings: PairingRecord[]) => void;
   isOnline: () => boolean;
   log?: (message: string, err?: unknown) => void;
   now?: () => number;
@@ -123,6 +131,7 @@ export function createSessionManager({
   localDevice,
   localPairs,
   clearGuestData,
+  saveToLocal,
   isOnline,
   log = (message, err) => console.warn(`[session] ${message}`, err ?? ''),
   now = Date.now,
@@ -135,6 +144,17 @@ export function createSessionManager({
     await gateway.upsertDevice({ ...device, lastSeenAt: now() });
     const pairs = localPairs();
     if (pairs.length) await gateway.upsertPairs(pairs, device.deviceUuid);
+    await pull(device.deviceUuid);
+  }
+
+  /** Local storage is a cache of the cloud: bring this device's data down. */
+  async function pull(deviceUuid: string) {
+    if (!saveToLocal) return;
+    const [pairs, pairings] = await Promise.all([
+      gateway.fetchPairs(deviceUuid),
+      gateway.fetchPairings(),
+    ]);
+    saveToLocal(pairs, pairings);
   }
 
   async function authenticate(run: () => Promise<AuthUser>) {
@@ -151,10 +171,15 @@ export function createSessionManager({
   return {
     async start() {
       await auth.ready();
-      if (!auth.currentUser()) return;
+      if (!auth.currentUser()) {
+        await authenticate(() => auth.signInAnonymously());
+        return;
+      }
       const device = localDevice();
       await gateway.ensureUserAccount();
-      if (device) await gateway.upsertDevice({ ...device, lastSeenAt: now() });
+      if (!device) return;
+      await gateway.upsertDevice({ ...device, lastSeenAt: now() });
+      await pull(device.deviceUuid);
     },
 
     signUp: (email, password) =>

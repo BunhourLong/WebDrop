@@ -164,6 +164,7 @@ test('a guest uploads nothing (U4.2)', async () => {
 
 test('signed in: the device is one merge write with the local createdAt (D4)', async () => {
   auth.currentUser = { uid: 'u1', email: 'a@webdrop.test' };
+  fs.getDocs.mockResolvedValue({ docs: [] } as never); // start() pulls too
   const { cloud: c } = cloud();
   await c.session.start();
   expect(fs.setDoc).toHaveBeenCalledWith(

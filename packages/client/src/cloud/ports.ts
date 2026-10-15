@@ -65,12 +65,15 @@ export interface FirestorePort {
   clearLocalCache(): Promise<void>;
 }
 
-export type AuthUser = { uid: string; email: string };
+/** `email` is null for an anonymous user (every device starts as one). */
+export type AuthUser = { uid: string; email: string | null };
 
 export interface AuthPort {
   /** Resolves once a persisted session has been restored (or not). */
   ready(): Promise<void>;
   currentUser(): AuthUser | null;
+  /** A new anonymous account; email sign-in can link it later. */
+  signInAnonymously(): Promise<AuthUser>;
   signUp(email: string, password: string): Promise<AuthUser>;
   signIn(email: string, password: string): Promise<AuthUser>;
   signOut(): Promise<void>;

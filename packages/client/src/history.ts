@@ -15,6 +15,8 @@ export const HISTORY_LIMIT = 200;
 // declined, outcome) once transfer lands, and list them in the device detail.
 export type HistoryEntry = {
   kind: 'pairing';
+  /** Also the cloud doc id (`users/{uid}/pairings/{id}`); none before Oct 15. */
+  id?: string;
   at: number;
   deviceUuid: string;
   label: string;
@@ -31,6 +33,16 @@ export function loadHistory(storage: Storage): HistoryEntry[] {
 export function addHistory(storage: Storage, entry: HistoryEntry): void {
   const history = [entry, ...loadHistory(storage)].slice(0, HISTORY_LIMIT);
   storage.set(HISTORY_KEY, JSON.stringify(history));
+}
+
+/** Adds the entries not stored yet (by id), keeping newest first. */
+export function mergeHistory(storage: Storage, entries: HistoryEntry[]): void {
+  const history = loadHistory(storage);
+  const known = new Set(history.map(e => e.id));
+  const merged = [...history, ...entries.filter(e => !known.has(e.id))]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, HISTORY_LIMIT);
+  storage.set(HISTORY_KEY, JSON.stringify(merged));
 }
 
 /** How a pairing ended, as a few words for the history list. */

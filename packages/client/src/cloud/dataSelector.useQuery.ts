@@ -269,7 +269,7 @@ export function getOptionTitle<T extends LIST_DATA_TYPE>(
   switch (listType) {
     case LIST_DATA_TYPE.USER: {
       const u = item as UserAccount;
-      return u.displayName || u.email;
+      return u.displayName || u.email || 'Guest';
     }
     case LIST_DATA_TYPE.DEVICES: {
       const d = item as DeviceIdentity;

@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { IceCandidate, SessionDescription } from '@webdrop/shared';
 import type { CreatePeer, Peer, PeerOptions } from '../peer';
 import type { SignallingClient } from '../signaling.client';
-import { OFFER_TTL_MS, onIncomingTransfer, sendFiles } from './controller';
+import {
+  OFFER_TTL_MS,
+  OPEN_TIMEOUT_MS,
+  onIncomingTransfer,
+  sendFiles,
+} from './controller';
 
 /** Two signalling clients ('A', 'B') joined through a fake relay. */
 function relay() {
@@ -35,7 +40,10 @@ function relay() {
       (n, s) => n + s.size,
       0,
     );
-  return { A: client('A'), B: client('B'), listening };
+  /** A server push to one client, e.g. `room:peers`. */
+  const push = (self: 'A' | 'B', event: string, payload: unknown) =>
+    listeners[self].get(event)?.forEach(fn => fn(payload));
+  return { A: client('A'), B: client('B'), listening, push };
 }
 
 /**
@@ -244,6 +252,50 @@ describe('one transfer per pair of devices', () => {
     expect(onEnd).toHaveBeenCalledWith('expired');
     expect(() =>
       sendFiles(deps, 'B', [file(10)], { onEnd: () => {} }),
+    ).not.toThrow();
+  });
+});
+
+describe('drop (REQ-21)', () => {
+  it('the other device leaving the room ends the transfer CHANNEL_LOST', () => {
+    const { A, push, listening } = relay(); // B never answers
+    const net = network();
+    const deps = { roomId: 'r', createPeer: net.createPeer, client: A };
+    const onEnd = vi.fn();
+
+    sendFiles(deps, 'B', [file(10)], { onEnd });
+    push('A', 'room:peers', { roomKey: 'r', peers: [{ id: 'B' }] });
+    expect(onEnd).not.toHaveBeenCalled();
+    push('A', 'room:peers', { roomKey: 'r', peers: [{ id: 'A' }] });
+
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith('CHANNEL_LOST');
+    expect(net.peers[0].closed).toBe(true);
+    expect(listening()).toBe(0);
+    expect(() =>
+      sendFiles(deps, 'B', [file(10)], { onEnd: () => {} }),
+    ).not.toThrow();
+  });
+
+  it('a channel that never opens ends CHANNEL_LOST after OPEN_TIMEOUT_MS', async () => {
+    vi.useFakeTimers();
+    const { A, B } = relay();
+    const net = network();
+    const deps = { roomId: 'r', createPeer: net.createPeer };
+    const senderEnd = vi.fn();
+
+    // CO-9: B cancels before the channel opens; A only sees it never open.
+    onIncomingTransfer({ ...deps, client: B }, incoming =>
+      incoming.accept({ onFile: () => {}, onEnd: () => {} }).cancel(),
+    );
+    sendFiles({ ...deps, client: A }, 'B', [file(10)], { onEnd: senderEnd });
+    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS - 1);
+    expect(senderEnd).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    vi.useRealTimers();
+
+    expect(senderEnd).toHaveBeenCalledExactlyOnceWith('CHANNEL_LOST');
+    expect(() =>
+      sendFiles({ ...deps, client: A }, 'B', [file(10)], { onEnd: () => {} }),
     ).not.toThrow();
   });
 });

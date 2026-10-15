@@ -6,12 +6,13 @@ import {
   deviceIdentitySchema,
   trustedPairSchema,
   type DeviceIdentity,
+  type PairingRecord,
   type TrustedPair,
 } from '@webdrop/shared/firestore';
 import { DEVICE_KEY } from '../device';
-import { HISTORY_KEY } from '../history';
+import { HISTORY_KEY, mergeHistory } from '../history';
 import type { Storage } from '../storage';
-import { TRUSTED_KEY, loadTrusted } from '../trusted';
+import { TRUSTED_KEY, loadTrusted, mergeTrusted } from '../trusted';
 
 const localIdentitySchema = deviceIdentitySchema.omit({ lastSeenAt: true });
 
@@ -56,4 +57,45 @@ export function localTrustedPairs(storage: Storage): TrustedPair[] {
 export function clearGuestData(storage: Storage): void {
   storage.delete(TRUSTED_KEY);
   storage.delete(HISTORY_KEY);
+}
+
+/**
+ * Local storage as a cache of the cloud: merges this device's cloud pairs
+ * and pairing history in (newest `lastUsedAt` wins, history by id).
+ */
+export function mergeCloudIntoLocal(
+  storage: Storage,
+  deviceUuid: string,
+  pairs: TrustedPair[],
+  pairings: PairingRecord[],
+): void {
+  mergeTrusted(
+    storage,
+    Object.fromEntries(
+      pairs.map(p => [
+        p.peerUuid,
+        {
+          label: p.peerLabel,
+          platform: p.peerPlatform,
+          pairedAt: p.pairedAt,
+          lastUsedAt: p.lastUsedAt,
+        },
+      ]),
+    ),
+  );
+  mergeHistory(
+    storage,
+    pairings
+      .filter(p => p.deviceUuid === deviceUuid)
+      .map(p => ({
+        kind: 'pairing',
+        id: p.id,
+        at: p.at,
+        deviceUuid: p.peerUuid,
+        label: p.peerLabel,
+        platform: p.peerPlatform,
+        role: p.role,
+        outcome: p.outcome,
+      })),
+  );
 }

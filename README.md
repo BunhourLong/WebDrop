@@ -153,7 +153,10 @@ src/
                         (TODO: file transfers once transfer lands, GOAL 3.2)
   peer.ts               Peer contract (each app implements it)
   storage.ts            Storage contract (each app implements it)
-  transfer/             chunker + compression (ArrayBuffer only)
+  transfer/             framing (chunker), the send/receive engine with
+                        back-pressure + progress + SHA-256 while streaming
+                        (transfer, @noble/hashes), compression stub
+                        (ArrayBuffer only)
   cloud/                CloudGateway + SessionManager over FirestorePort/AuthPort;
                         data selector + React Query hooks (dataSelector.useQuery.ts)
 tests/                  vitest, mirroring src/ (tests/cloud/fakes.ts: in-memory Firebase)
@@ -190,10 +193,6 @@ every stub names the dependency it needs in its own doc comment:
 grep -rn "npm i -w" apps
 ```
 
-| Dependency | Needed by | |
-|---|---|---|
-| `react-native-webrtc` | `apps/app` `services/webrtc/peer.ts` | **native** — rebuild after |
-
 Both `Peer`s are implemented: web on the browser's `RTCPeerConnection` (no dependency), native
 on `react-native-webrtc` (native module: rebuild Android, `pod install` for iOS). Storage is implemented on both apps (MMKV v4 +
 `react-native-nitro-modules` on native, `localStorage` on web).
@@ -203,12 +202,13 @@ end to end and calls into the stubbed services.
 
 ## Firebase
 
-Signed-in users' devices, trusted pairs and transfer history live in Cloud
-Firestore (Native mode, `asia-southeast1`, Spark plan); guests keep
-everything local. `packages/client/src/cloud` holds `CloudGateway` and
-`SessionManager`; each app's `services/firebase` wires its SDK
-(`firebase` on web, React Native Firebase on Android). Without Firebase
-config, both apps run as guests. Data model, decisions, emulator use and the
+Every device signs in anonymously on start (no account needed), and its
+device, trusted pairs and pairing history go to Cloud Firestore (Native mode,
+`asia-southeast1`, Spark plan); transfer history follows. Local storage stays
+as a cache the screens read, refreshed from the cloud on start.
+`packages/client/src/cloud` holds `CloudGateway` and `SessionManager`; each
+app's `services/firebase` wires its SDK (`firebase` on web, React Native
+Firebase on Android). Without Firebase config, both apps run local-only. Data model, decisions, emulator use and the
 one-time console setup: [firebase/README.md](firebase/README.md).
 
 ## Environment

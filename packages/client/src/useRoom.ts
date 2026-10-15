@@ -12,8 +12,8 @@ import {
   SignallingError,
   type SignallingClient,
 } from './signaling.client';
-import { saveDeviceLabel } from './device';
-import { addHistory } from './history';
+import { saveDeviceLabel, uuidV4 } from './device';
+import { addHistory, type HistoryEntry } from './history';
 import type { RoomHooks } from './cloud';
 import type { Storage } from './storage';
 import { loadTrusted, trustPeer } from './trusted';
@@ -133,15 +133,18 @@ export function useRoom(
       : undefined;
     const peer = seenRef.current.get(prev.peer);
     if (!outcome || !peer) return;
-    addHistory(storage, {
+    const entry: HistoryEntry = {
       kind: 'pairing',
+      id: uuidV4(),
       at: Date.now(),
       deviceUuid: peer.deviceUuid,
       label: peer.label,
       platform: peer.platform,
       role: prev.step === 'showing' ? 'sender' : 'receiver',
       outcome,
-    });
+    };
+    addHistory(storage, entry);
+    hooksRef.current?.onHistory?.(entry);
   }, [pairing, storage]);
 
   // The server pushes the new list to the whole room, this device included.

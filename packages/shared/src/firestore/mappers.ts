@@ -13,6 +13,7 @@ import {
   deviceIdentitySchema,
   historyRecordSchema,
   historyRecordWriteSchema,
+  pairingRecordSchema,
   trustedPairSchema,
   userAccountSchema,
   type DeviceIdentity,
@@ -20,6 +21,7 @@ import {
   type FileDescriptor,
   type HistoryRecord,
   type Outcome,
+  type PairingRecord,
   type TrustedPair,
   type UserAccount,
 } from './schemas';
@@ -38,7 +40,7 @@ export interface TimestampAdapter<T, S = unknown> {
 export type DocumentFields = Record<string, unknown>;
 
 export type UserDoc<T> = {
-  email: string;
+  email: string | null;
   displayName: string | null;
   createdAt: T;
 };
@@ -78,6 +80,8 @@ export type TransferDoc<T, S> = {
   uploadedAt: S;
   files: FileDoc[];
 };
+
+export type PairingDoc<T> = Omit<PairingRecord, 'id' | 'at'> & { at: T };
 
 /** D14 / D15: what the rules can only reject, the client fixes. */
 const trim = (s: string) => s.trim();
@@ -248,5 +252,34 @@ export function transferFromFirestore<T>(
         ? undefined
         : ts.toMillis(data.uploadedAt),
     files: data.files,
+  });
+}
+
+/* -------------------------------- pairings -------------------------------- */
+
+export function pairingToFirestore<T>(
+  record: PairingRecord,
+  ts: TimestampAdapter<T>,
+): PairingDoc<T> {
+  const {
+    id: _,
+    at,
+    ...rest
+  } = pairingRecordSchema.parse({
+    ...record,
+    peerLabel: trim(record.peerLabel),
+  });
+  return { ...rest, at: ts.fromMillis(at) };
+}
+
+export function pairingFromFirestore<T>(
+  id: string,
+  data: DocumentFields,
+  ts: TimestampAdapter<T>,
+): PairingRecord {
+  return pairingRecordSchema.parse({
+    ...data,
+    id,
+    at: ts.toMillis(data.at),
   });
 }

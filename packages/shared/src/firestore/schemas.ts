@@ -17,6 +17,8 @@ import {
   MAX_FILES_PER_OFFER,
   MIME_MAX_LENGTH,
   OUTCOMES,
+  PAIRING_OUTCOMES,
+  PAIRING_ROLES,
   SHA256_REGEX,
   UUID_V4_REGEX,
 } from './constants';
@@ -53,7 +55,8 @@ export const outcomeSchema = z.enum(OUTCOMES);
 /** `users/{uid}` */
 export const userAccountSchema = z.object({
   uid: z.string().min(1),
-  email: z.string().email(),
+  /** Null for an anonymous account. */
+  email: z.string().email().nullable(),
   displayName: displayNameSchema,
   createdAt: millisSchema,
 });
@@ -131,6 +134,19 @@ export const historyRecordWriteSchema = (now = Date.now()) =>
     path: ['finishedAt'],
   });
 
+/** `users/{uid}/pairings/{id}`: one PIN pairing attempt, write-once. */
+export const pairingRecordSchema = z.object({
+  id: uuidV4Schema,
+  /** This device. */
+  deviceUuid: uuidV4Schema,
+  peerUuid: uuidV4Schema,
+  peerLabel: storedLabelSchema,
+  peerPlatform: platformSchema,
+  role: z.enum(PAIRING_ROLES),
+  outcome: z.enum(PAIRING_OUTCOMES),
+  at: millisSchema,
+});
+
 export type UserAccount = z.infer<typeof userAccountSchema>;
 export type DeviceIdentity = z.infer<typeof deviceIdentitySchema>;
 export type TrustedPair = z.infer<typeof trustedPairSchema>;
@@ -138,3 +154,4 @@ export type FileDescriptor = z.infer<typeof fileDescriptorSchema>;
 export type HistoryRecord = z.infer<typeof historyRecordSchema>;
 export type Direction = z.infer<typeof directionSchema>;
 export type Outcome = z.infer<typeof outcomeSchema>;
+export type PairingRecord = z.infer<typeof pairingRecordSchema>;

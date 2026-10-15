@@ -19,6 +19,7 @@ import {
   getAuth,
   onAuthStateChanged,
   reauthenticateWithCredential,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
   type User,
@@ -70,7 +71,7 @@ export type NativeFirebaseOptions = {
 export type NativeFirebase = { store: FirestorePort; authPort: AuthPort };
 
 const toAuthUser = (u: User | null): AuthUser | null =>
-  u ? { uid: u.uid, email: u.email ?? '' } : null;
+  u ? { uid: u.uid, email: u.email } : null;
 
 /** Null when google-services.json wasn't bundled (no default Firebase app). */
 export function createNativeFirebase({
@@ -194,6 +195,9 @@ export function createNativeFirebase({
         if (fired) unsubscribe();
       })),
     currentUser: () => toAuthUser(auth.currentUser),
+    async signInAnonymously() {
+      return toAuthUser((await signInAnonymously(auth)).user)!;
+    },
     async signUp(email, password) {
       const { user } = await createUserWithEmailAndPassword(
         auth,

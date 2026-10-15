@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_SIZE, chunksOf, decodeFrame, encodeFrame } from './chunker';
+import {
+  CHUNK_SIZE,
+  chunksOf,
+  decodeFrame,
+  encodeFrame,
+  type Frame,
+} from './chunker';
 
 const fileId = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => i % 251);
@@ -30,11 +36,12 @@ describe('encodeFrame / decodeFrame', () => {
     for (const frame of [
       { kind: 'chunk', fileId, index: 7, totalChunks: 9, data },
       { kind: 'progress', percent: 42.5, speed: 1e6, secondsLeft: Infinity },
-      { kind: 'done' },
+      { kind: 'done', sha256: [] },
+      { kind: 'done', sha256: ['ab'.repeat(32), '0f'.repeat(32)] },
       { kind: 'cancel' },
       { kind: 'error', code: 'HASH_MISMATCH' },
       { kind: 'error', code: 'CHANNEL_LOST' },
-    ] as const) {
+    ] satisfies Frame[]) {
       expect(decodeFrame(encodeFrame(frame))).toEqual(frame);
     }
   });
@@ -51,6 +58,7 @@ describe('encodeFrame / decodeFrame', () => {
       Uint8Array.of(0, 1, 2).buffer, // chunk header cut short
       Uint8Array.of(1, 0).buffer, // progress cut short
       Uint8Array.of(4, 9).buffer, // unknown error code
+      Uint8Array.of(2, 1).buffer, // done with a partial digest
     ]) {
       expect(decodeFrame(junk)).toBeUndefined();
     }

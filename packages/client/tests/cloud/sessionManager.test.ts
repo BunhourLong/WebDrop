@@ -99,6 +99,20 @@ describe('signUp / signIn', () => {
   });
 });
 
+describe('start() without a session (anonymous, Oct 15)', () => {
+  it('signs in anonymously and syncs: users doc (no email), device, local pairs', async () => {
+    const s = session();
+    await s.start();
+
+    const user = s.currentSession();
+    expect(user).toMatchObject({ email: null });
+    const { uid } = user!;
+    expect(store.docs.get(userDoc(uid))).toMatchObject({ email: null });
+    expect(store.docs.has(deviceDoc(uid, DEVICE_UUID))).toBe(true);
+    expect(store.docs.has(pairDoc(uid, DEVICE_UUID, PEER_UUID))).toBe(true);
+  });
+});
+
 describe('deleteAccount', () => {
   it('refuses offline before touching anything (DEL-3)', async () => {
     const s = session();

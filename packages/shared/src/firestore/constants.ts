@@ -3,7 +3,7 @@
  * model). firebase/scripts/generate-rules.ts reads these too, so the client
  * schemas and the Security Rules can't drift apart.
  */
-import { platformSchema } from '../events';
+import { pairingFailedPayloadSchema, platformSchema } from '../events';
 
 /**
  * Most files one transfer offer may carry (D6). Enforced by the Security
@@ -37,6 +37,14 @@ export const OUTCOMES = [
   'cancelled',
   'failed',
 ] as const;
+/** `sender` showed the PIN. */
+export const PAIRING_ROLES = ['sender', 'receiver'] as const;
+/** `closed` = this device cancelled or declined; the rest as `pairing:failed`. */
+export const PAIRING_OUTCOMES = [
+  'paired',
+  'closed',
+  ...pairingFailedPayloadSchema.shape.reason.options,
+] as const;
 
 /** Lowercase RFC 4122 v4, as `uuidV4()` in packages/client makes them. */
 export const UUID_V4_REGEX =
@@ -49,4 +57,5 @@ export const COLLECTIONS = {
   devices: 'devices',
   trustedPairs: 'trustedPairs',
   transfers: 'transfers',
+  pairings: 'pairings',
 } as const;

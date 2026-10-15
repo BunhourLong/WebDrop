@@ -70,7 +70,8 @@ export const sessionDescriptionSchema = z.object({
 /**
  * What the sender offers (CO-4), sent with the SDP on `signal:offer`. The
  * server only checks the shape; accept = a normal answer, decline = an answer
- * with `type: 'rollback'`.
+ * with `type: 'rollback'`. File hashes travel in the data channel's final
+ * `done` frame (D6: hashed while streaming), not here.
  */
 export const transferOfferSchema = z
   .object({
@@ -82,11 +83,6 @@ export const transferOfferSchema = z
           name: z.string().min(1).max(255),
           size: z.number().int().nonnegative(),
           mime: z.string().max(255),
-          /** Hex; required once hashing lands (GOAL 3.3, D6). */
-          sha256: z
-            .string()
-            .regex(/^[0-9a-f]{64}$/)
-            .optional(),
         }),
       )
       .min(1),

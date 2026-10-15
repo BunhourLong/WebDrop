@@ -15,7 +15,12 @@ import {
   deviceDoc,
   deviceToFirestore,
   pairDoc,
+  pairFromFirestore,
   pairToFirestore,
+  pairingDoc,
+  pairingFromFirestore,
+  pairingToFirestore,
+  pairingsCol,
   pairsCol,
   transferDoc,
   transferFromFirestore,
@@ -25,11 +30,13 @@ import {
   userToFirestore,
   type DeviceIdentity,
   type HistoryRecord,
+  type PairingRecord,
   type TrustedPair,
 } from '@webdrop/shared/firestore';
 import {
   isPermissionDenied,
   type AuthUser,
+  type DocSnapshot,
   type FirestorePort,
   type WriteOp,
 } from './ports';
@@ -59,6 +66,12 @@ export interface CloudGateway {
   upsertPair(pair: TrustedPair, deviceUuid: string): Promise<boolean>;
   /** D5: every pair in batches of at most BATCH_LIMIT. */
   upsertPairs(pairs: TrustedPair[], deviceUuid: string): Promise<boolean>;
+  /** A finished PIN pairing (write-once). */
+  uploadPairing(record: PairingRecord): Promise<boolean>;
+  /** One device's trusted pairs, at most QUERY_LIMIT_MAX. */
+  fetchPairs(deviceUuid: string): Promise<TrustedPair[]>;
+  /** The newest QUERY_LIMIT_MAX pairings, every device. */
+  fetchPairings(): Promise<PairingRecord[]>;
   /** UC-9 forget. */
   deletePair(peerUuid: string, deviceUuid: string): Promise<boolean>;
   /** Calls `h` once, when the record's write reaches the server (U4.6). */
@@ -116,6 +129,22 @@ export function createCloudGateway({
     for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
       await store.batch(ops.slice(i, i + BATCH_LIMIT));
     }
+  }
+
+  /** Maps each doc, skipping (and logging) the ones that don't parse. */
+  function readable<T>(
+    page: DocSnapshot[],
+    what: string,
+    read: (d: DocSnapshot) => T,
+  ): T[] {
+    return page.flatMap(d => {
+      try {
+        return [read(d)];
+      } catch (err) {
+        log(`skipping unreadable ${what} ${d.id}`, err);
+        return [];
+      }
+    });
   }
 
   /** Deletes every document of `col`, a page at a time; `before` runs per doc first. */
@@ -229,6 +258,34 @@ export function createCloudGateway({
       );
     },
 
+    async uploadPairing(record) {
+      const data = pairingToFirestore(record, ts);
+      return write('uploadPairing', uid =>
+        store.set(pairingDoc(uid, record.id), data),
+      );
+    },
+
+    async fetchPairs(deviceUuid) {
+      const u = user();
+      if (!u) return [];
+      const page = await store.query(pairsCol(u.uid, deviceUuid), {
+        limit: QUERY_LIMIT_MAX,
+      });
+      return readable(page, 'pair', d => pairFromFirestore(d.id, d.data, ts));
+    },
+
+    async fetchPairings() {
+      const u = user();
+      if (!u) return [];
+      const page = await store.query(pairingsCol(u.uid), {
+        orderBy: { field: 'at', direction: 'desc' },
+        limit: QUERY_LIMIT_MAX,
+      });
+      return readable(page, 'pairing', d =>
+        pairingFromFirestore(d.id, d.data, ts),
+      );
+    },
+
     async deletePair(peerUuid, deviceUuid) {
       return write('deletePair', uid =>
         store.batch([
@@ -261,6 +318,7 @@ export function createCloudGateway({
       if (!u) throw new Error('deleteAllUserData: not signed in');
       const { uid } = u;
       await deleteAll(transfersCol(uid));
+      await deleteAll(pairingsCol(uid));
       const local = localDeviceUuid();
       if (local) await deleteAll(pairsCol(uid, local));
       await deleteAll(devicesCol(uid), id => deleteAll(pairsCol(uid, id)));

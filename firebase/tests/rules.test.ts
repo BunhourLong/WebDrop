@@ -1,5 +1,5 @@
 /**
- * Security Rules tests R1–R9 (FIRESTORE_SETUP 1.5). Run with
+ * Security Rules tests R1–R10 (FIRESTORE_SETUP 1.5; R10 pairings, Oct 15). Run with
  * `npm run firebase:test`, which starts the emulators around them.
  */
 import assert from 'node:assert/strict';
@@ -31,6 +31,9 @@ import {
   devicesCol,
   pairDoc,
   pairToFirestore,
+  pairingDoc,
+  pairingToFirestore,
+  pairingsCol,
   pairsCol,
   transferDoc,
   transferToFirestore,
@@ -76,6 +79,21 @@ const record = (files = 1): HistoryRecord => ({
 });
 const transferData = (files = 1): DocumentData =>
   transferToFirestore(record(files), webTs);
+const PAIRING_ID = '5a6b7c8d-9e0f-4a1b-8c3d-4e5f6a7b8c9d';
+const pairingData = (): DocumentData =>
+  pairingToFirestore(
+    {
+      id: PAIRING_ID,
+      deviceUuid: DEVICE_UUID,
+      peerUuid: PEER_UUID,
+      peerLabel: 'Windows PC',
+      peerPlatform: 'windows',
+      role: 'sender',
+      outcome: 'paired',
+      at: now,
+    },
+    webTs,
+  );
 
 let env: RulesTestEnvironment;
 let alice: Firestore;
@@ -97,6 +115,7 @@ async function seedTree(uid: string) {
     await setDoc(doc(db, deviceDoc(uid, DEVICE_UUID)), deviceData());
     await setDoc(doc(db, pairDoc(uid, DEVICE_UUID, PEER_UUID)), pairData());
     await setDoc(doc(db, transferDoc(uid, TRANSFER_ID)), transferData());
+    await setDoc(doc(db, pairingDoc(uid, PAIRING_ID)), pairingData());
   });
 }
 
@@ -105,11 +124,13 @@ const docPaths = (uid: string) => ({
   device: deviceDoc(uid, DEVICE_UUID),
   pair: pairDoc(uid, DEVICE_UUID, PEER_UUID),
   transfer: transferDoc(uid, TRANSFER_ID),
+  pairing: pairingDoc(uid, PAIRING_ID),
 });
 const colPaths = (uid: string) => [
   devicesCol(uid),
   pairsCol(uid, DEVICE_UUID),
   transfersCol(uid),
+  pairingsCol(uid),
 ];
 const validData = (): Record<
   keyof ReturnType<typeof docPaths>,
@@ -119,6 +140,7 @@ const validData = (): Record<
   device: deviceData(),
   pair: pairData(),
   transfer: transferData(),
+  pairing: pairingData(),
 });
 
 describe('R1 unauthenticated', () => {
@@ -176,6 +198,20 @@ describe('R3 users', () => {
 
   it('allows a null display name', async () => {
     await assertSucceeds(setDoc(ref(), { ...userData(), displayName: null }));
+  });
+
+  it('allows an anonymous user (no email in the token) a null email', async () => {
+    const anon = env
+      .authenticatedContext('anon')
+      .firestore() as unknown as Firestore;
+    await assertSucceeds(
+      setDoc(doc(anon, userDoc('anon')), { ...userData('anon'), email: null }),
+    );
+    await assertFails(setDoc(doc(anon, userDoc('anon')), userData('anon')));
+  });
+
+  it('denies a null email to a user with an email', async () => {
+    await assertFails(setDoc(ref(), { ...userData(), email: null }));
   });
 
   it('denies an email other than the token email', async () => {
@@ -448,5 +484,46 @@ describe('R9 owner delete', () => {
     for (const path of [paths.transfer, paths.pair, paths.device, paths.user]) {
       await assertSucceeds(deleteDoc(doc(alice, path)));
     }
+  });
+});
+
+describe('R10 pairings', () => {
+  before(() => {
+    alice = dbAs(env, 'alice');
+  });
+  const ref = (id = PAIRING_ID) => doc(alice, pairingDoc('alice', id));
+
+  it('allows a valid create', async () => {
+    await assertSucceeds(setDoc(ref(), pairingData()));
+  });
+
+  it('denies a non-UUID id, an extra field, a bad role or outcome', async () => {
+    await assertFails(setDoc(ref('pairing'), pairingData()));
+    await assertFails(setDoc(ref(), { ...pairingData(), pin: '0420' }));
+    await assertFails(setDoc(ref(), { ...pairingData(), role: 'admin' }));
+    await assertFails(setDoc(ref(), { ...pairingData(), outcome: 'won' }));
+  });
+
+  it('denies a time far in the future', async () => {
+    const at = Timestamp.fromMillis(now + 10 * MINUTE);
+    await assertFails(setDoc(ref(), { ...pairingData(), at }));
+  });
+
+  it('is write-once: denies an update, allows delete', async () => {
+    await setDoc(ref(), pairingData());
+    await assertFails(updateDoc(ref(), { outcome: 'closed' }));
+    await assertSucceeds(deleteDoc(ref()));
+  });
+
+  it('allows the history query: newest first, one page', async () => {
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(alice, pairingsCol('alice')),
+          orderBy('at', 'desc'),
+          limit(100),
+        ),
+      ),
+    );
   });
 });
