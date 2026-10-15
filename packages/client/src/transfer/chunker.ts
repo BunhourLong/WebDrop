@@ -4,12 +4,14 @@
  *
  *   chunk     0 | fileId (36 ASCII) | index u32 | totalChunks u32 | payload
  *   progress  1 | percent f64 | speed f64 | secondsLeft f64   (receiver → sender)
- *   done      2                                            (sender: all sent; receiver: all saved)
+ *   done      2 | SHA-256 (32 bytes) per file, offer order   (sender: all sent; receiver: all saved, no digests)
  *   cancel    3
  *   error     4 | code u8
  *
  * ArrayBuffer only (no TextEncoder/TextDecoder): the same code runs on Hermes.
  */
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
+
 export const CHUNK_SIZE = 65_536;
 
 export const TRANSFER_ERRORS = ['HASH_MISMATCH', 'CHANNEL_LOST'] as const;
@@ -26,13 +28,15 @@ export interface ChunkFrame {
 export type Frame =
   | ChunkFrame
   | { kind: 'progress'; percent: number; speed: number; secondsLeft: number }
-  | { kind: 'done' }
+  /** Lowercase hex digests; empty from the receiver. */
+  | { kind: 'done'; sha256: string[] }
   | { kind: 'cancel' }
   | { kind: 'error'; code: TransferError };
 
 const KINDS = ['chunk', 'progress', 'done', 'cancel', 'error'] as const;
 const ID_LENGTH = 36; // a UUID string
 const CHUNK_HEADER = 1 + ID_LENGTH + 4 + 4;
+const DIGEST_LENGTH = 32;
 
 /** 0 chunks for an empty file: the offer already says it exists. */
 export function* chunksOf(
@@ -70,6 +74,14 @@ export function encodeFrame(frame: Frame): ArrayBuffer {
       view.setFloat64(17, frame.secondsLeft);
       return view.buffer;
     }
+    case 'done': {
+      const out = new Uint8Array(1 + DIGEST_LENGTH * frame.sha256.length);
+      out[0] = kind;
+      frame.sha256.forEach((hex, i) =>
+        out.set(hexToBytes(hex), 1 + i * DIGEST_LENGTH),
+      );
+      return out.buffer;
+    }
     case 'error':
       return Uint8Array.of(kind, TRANSFER_ERRORS.indexOf(frame.code)).buffer;
     default:
@@ -99,8 +111,14 @@ export function decodeFrame(buffer: ArrayBuffer): Frame | undefined {
         speed: view.getFloat64(9),
         secondsLeft: view.getFloat64(17),
       };
-    case 'done':
-      return { kind: 'done' };
+    case 'done': {
+      if ((bytes.length - 1) % DIGEST_LENGTH) return undefined;
+      const sha256: string[] = [];
+      for (let at = 1; at < bytes.length; at += DIGEST_LENGTH) {
+        sha256.push(bytesToHex(bytes.subarray(at, at + DIGEST_LENGTH)));
+      }
+      return { kind: 'done', sha256 };
+    }
     case 'cancel':
       return { kind: 'cancel' };
     case 'error': {

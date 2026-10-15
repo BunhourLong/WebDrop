@@ -1,11 +1,14 @@
 /**
  * The transfer engine on one data channel (DESIGN §2.1–2.4, CO-7/8/9). The
  * sender streams chunks with back-pressure and then `done`; the receiver
- * stores them by index, measures progress, and on `done` reassembles and
- * answers `done` (or `error`). Either side may `cancel`.
+ * stores them by index, measures progress, and on `done` checks sizes and
+ * SHA-256s, reassembles and answers `done` (or `error`). Either side may
+ * `cancel`.
  *
  * Callers feed every channel message to `receive` (the Peer's onData).
  */
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import type { TransferOffer } from '@webdrop/shared';
 import type { Peer } from '../peer';
 import {
@@ -85,15 +88,21 @@ export function createSender(
   return {
     async start() {
       try {
+        const digests: string[] = [];
         for (const { fileId, data } of files) {
+          // Hashed while streaming: ~3 MB/s without a JIT (Hermes), so
+          // hashing up front would freeze the app before the first chunk.
+          const hash = sha256.create();
           for (const chunk of chunksOf(fileId, data)) {
             if (self.ended) return;
             if (channel.bufferedAmount > HIGH_WATER) await channel.drained();
             if (self.ended) return;
+            hash.update(new Uint8Array(chunk.data));
             self.post(chunk);
           }
+          digests.push(bytesToHex(hash.digest()));
         }
-        if (!self.ended) self.post({ kind: 'done' });
+        if (!self.ended) self.post({ kind: 'done', sha256: digests });
       } catch {
         self.end('CHANNEL_LOST');
       }
@@ -126,10 +135,12 @@ export function createReceiver(
       events.onEnd(outcome);
     },
   });
+  // Hashed as chunks arrive, in order (the channel and relay are ordered);
+  // out of order would only ever fail the check, never pass a bad file.
   const parts = new Map(
     offer.files.map(file => [
       file.fileId,
-      { file, chunks: [] as ArrayBuffer[] },
+      { file, chunks: [] as ArrayBuffer[], hash: sha256.create() },
     ]),
   );
   let received = 0;
@@ -155,12 +166,16 @@ export function createReceiver(
     events.onProgress?.(progress);
   }
 
-  function finish() {
+  function finish(digests: string[]) {
     const files: [OfferedFile, ArrayBuffer][] = [];
-    for (const { file, chunks } of parts.values()) {
+    for (const [i, { file, chunks, hash }] of [...parts.values()].entries()) {
       const count = chunks.filter(Boolean).length;
       const size = chunks.reduce((sum, c) => sum + c.byteLength, 0);
-      if (count !== Math.ceil(file.size / CHUNK_SIZE) || size !== file.size) {
+      if (
+        count !== Math.ceil(file.size / CHUNK_SIZE) ||
+        size !== file.size ||
+        bytesToHex(hash.digest()) !== digests[i]
+      ) {
         self.end('HASH_MISMATCH');
         return self.post({ kind: 'error', code: 'HASH_MISMATCH' });
       }
@@ -174,7 +189,7 @@ export function createReceiver(
     for (const [file, data] of files) events.onFile(file, data);
     // End first: the sender closes the channel as soon as it reads `done`.
     self.end('done');
-    self.post({ kind: 'done' });
+    self.post({ kind: 'done', sha256: [] });
   }
 
   return {
@@ -192,10 +207,11 @@ export function createReceiver(
           return; // a repeat, or not in the offer (CO-7)
         }
         entry.chunks[frame.index] = frame.data;
+        entry.hash.update(new Uint8Array(frame.data));
         received += frame.data.byteLength;
         const now = Date.now();
         if (samples === 0 || now - prevT >= SAMPLE_MS) sample(now);
-      } else if (frame?.kind === 'done') finish();
+      } else if (frame?.kind === 'done') finish(frame.sha256);
       else if (frame?.kind === 'cancel') self.end('cancelled');
     },
     cancel: () => self.cancel(),

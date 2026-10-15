@@ -1,3 +1,5 @@
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TransferOffer } from '@webdrop/shared';
 import { CHUNK_SIZE, chunksOf, decodeFrame, encodeFrame } from './chunker';
@@ -141,16 +143,46 @@ describe('sender → receiver', () => {
     s.receive(
       encodeFrame({ kind: 'progress', percent: 1, speed: 1, secondsLeft: 1 }),
     );
-    s.receive(encodeFrame({ kind: 'done' }));
+    s.receive(encodeFrame({ kind: 'done', sha256: [] }));
     expect(onProgress).not.toHaveBeenCalled();
     expect(onEnd.mock.calls).toEqual([['cancelled']]);
+  });
+});
+
+describe('sender hashing (DESIGN §2.1)', () => {
+  it("ends with a done carrying each file's SHA-256, in offer order", async () => {
+    const { channel, frames } = recorder();
+    const s = createSender(
+      channel,
+      [
+        { fileId: ids[0], data: Uint8Array.of(97, 98, 99).buffer }, // "abc"
+        { fileId: ids[1], data: new ArrayBuffer(0) },
+      ],
+      { onEnd: () => {} },
+    );
+
+    await s.start();
+
+    // FIPS 180-2 test vectors
+    expect(frames.at(-1)).toEqual({
+      kind: 'done',
+      sha256: [
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      ],
+    });
   });
 });
 
 describe('receiver', () => {
   const chunk = (fileId: string, size: number) =>
     [...chunksOf(fileId, bytes(size))].map(encodeFrame);
-  const done = encodeFrame({ kind: 'done' });
+  const done = encodeFrame({ kind: 'done', sha256: [] });
+  const doneFor = (size: number) =>
+    encodeFrame({
+      kind: 'done',
+      sha256: [bytesToHex(sha256(new Uint8Array(bytes(size))))],
+    });
 
   it('ignores a repeated index and chunks for files not in the offer', () => {
     const onFile = vi.fn();
@@ -166,7 +198,7 @@ describe('receiver', () => {
     vi.advanceTimersByTime(300);
     r.receive(c);
     r.receive(chunk(ids[1], 10)[0]);
-    r.receive(done);
+    r.receive(doneFor(10));
 
     expect(onFile.mock.calls[0][1].byteLength).toBe(10);
     // the repeat isn't counted: no second progress at 200%
@@ -184,6 +216,20 @@ describe('receiver', () => {
 
     r.receive(chunk(ids[0], 2 * CHUNK_SIZE)[0]);
     r.receive(done);
+
+    expect(onFile).not.toHaveBeenCalled();
+    expect(onEnd).toHaveBeenCalledWith('HASH_MISMATCH');
+    expect(frames.at(-1)).toEqual({ kind: 'error', code: 'HASH_MISMATCH' });
+  });
+
+  it('reports HASH_MISMATCH when the bytes are whole but the digest differs', () => {
+    const onFile = vi.fn();
+    const onEnd = vi.fn();
+    const { channel, frames } = recorder();
+    const r = createReceiver(channel, offerOf([10]), { onFile, onEnd });
+
+    r.receive(chunk(ids[0], 10)[0]);
+    r.receive(encodeFrame({ kind: 'done', sha256: ['00'.repeat(32)] }));
 
     expect(onFile).not.toHaveBeenCalled();
     expect(onEnd).toHaveBeenCalledWith('HASH_MISMATCH');
