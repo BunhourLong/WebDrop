@@ -19,6 +19,7 @@ import type { Storage } from './storage';
 import {
   isTrusted,
   loadTrusted,
+  onTrustedChange,
   removeTrusted,
   touchTrusted,
   trustPeer,
@@ -76,6 +77,12 @@ export function useRoom(
   const prevPairingRef = useRef<Pairing>(undefined);
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
+
+  // A pairing or removal made elsewhere (Settings, a cloud merge) shows here.
+  useEffect(
+    () => onTrustedChange(() => setTrusted(loadTrusted(storage))),
+    [storage],
+  );
 
   useEffect(() => {
     // A cleaned-up effect's join rejects on disconnect (StrictMode does this

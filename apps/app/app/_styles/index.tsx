@@ -597,6 +597,15 @@ const _styles = StyleSheet.create({
   },
   pinCellFilled: { borderBottomColor: colors.ink },
   pinCellCurrent: { borderBottomColor: colors.accent },
+  // PinEntry: the real input sits invisibly over the cells.
+  pinInput: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    opacity: 0,
+  },
   pinDigit: {
     fontFamily: Newsreader,
     fontSize: fontSize.numeral,

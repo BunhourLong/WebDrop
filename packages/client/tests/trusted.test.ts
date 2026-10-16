@@ -3,8 +3,10 @@ import type { Peer } from '@webdrop/shared';
 import type { Storage } from '../src/storage';
 import {
   TRUSTED_KEY,
+  clearTrusted,
   isTrusted,
   loadTrusted,
+  onTrustedChange,
   removeTrusted,
   touchTrusted,
   trustPeer,
@@ -71,4 +73,23 @@ test('touch updates lastUsedAt only, and only for trusted peers', () => {
 
   expect(touchTrusted(storage, 'stranger', 100)).toEqual(touched);
   expect(isTrusted(loadTrusted(storage), 'stranger')).toBe(false);
+});
+
+test('listeners hear every change; unsubscribe stops them', () => {
+  const storage = memoryStorage();
+  const heard: string[] = [];
+  const stop = onTrustedChange(() =>
+    heard.push(storage.getString(TRUSTED_KEY) ?? 'none'),
+  );
+
+  trustPeer(storage, peer('u1'), 1);
+  touchTrusted(storage, 'u1', 2);
+  removeTrusted(storage, 'u1');
+  clearTrusted(storage);
+  expect(heard).toHaveLength(4);
+  expect(heard.at(-1)).toBe('none');
+
+  stop();
+  trustPeer(storage, peer('u2'), 3);
+  expect(heard).toHaveLength(4);
 });

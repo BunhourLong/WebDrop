@@ -20,6 +20,29 @@ export function loadTrusted(storage: Storage): TrustedPeers {
   return readJson<TrustedPeers>(storage, TRUSTED_KEY, {});
 }
 
+const listeners = new Set<() => void>();
+
+/**
+ * Calls `listener` after every change to the trusted peers, so screens that
+ * stay mounted (Android tabs) show a pairing or removal made on another one.
+ * Returns the unsubscribe.
+ */
+export function onTrustedChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+function saveTrusted(storage: Storage, trusted: TrustedPeers): void {
+  storage.set(TRUSTED_KEY, JSON.stringify(trusted));
+  for (const listener of listeners) listener();
+}
+
+/** Drops every trusted peer (sign-out clears guest data). */
+export function clearTrusted(storage: Storage): void {
+  storage.delete(TRUSTED_KEY);
+  for (const listener of listeners) listener();
+}
+
 /** Saves `peer` as trusted (re-pairing refreshes it); returns the new map. */
 export function trustPeer(
   storage: Storage,
@@ -35,7 +58,7 @@ export function trustPeer(
       lastUsedAt: now,
     },
   };
-  storage.set(TRUSTED_KEY, JSON.stringify(trusted));
+  saveTrusted(storage, trusted);
   return trusted;
 }
 
@@ -50,7 +73,7 @@ export function removeTrusted(
   peerUuid: string,
 ): TrustedPeers {
   const { [peerUuid]: _removed, ...trusted } = loadTrusted(storage);
-  storage.set(TRUSTED_KEY, JSON.stringify(trusted));
+  saveTrusted(storage, trusted);
   return trusted;
 }
 
@@ -69,7 +92,7 @@ export function touchTrusted(
     ...trusted,
     [peerUuid]: { ...trusted[peerUuid], lastUsedAt: now },
   };
-  storage.set(TRUSTED_KEY, JSON.stringify(next));
+  saveTrusted(storage, next);
   return next;
 }
 
@@ -81,5 +104,5 @@ export function mergeTrusted(storage: Storage, peers: TrustedPeers): void {
       trusted[uuid] = peer;
     }
   }
-  storage.set(TRUSTED_KEY, JSON.stringify(trusted));
+  saveTrusted(storage, trusted);
 }

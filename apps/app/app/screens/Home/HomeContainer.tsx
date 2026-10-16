@@ -4,12 +4,17 @@ import { loadDevice, useRoom, type Device } from '@webdrop/client';
 import { environment } from '@environments/environment';
 import { cloud } from 'services/firebase';
 import { storage } from 'services/storage/storage';
+import { defaultLabel } from 'lib/deviceLabel';
 import HomeScreen from './HomeScreen';
 
 const FRESH = Platform.select<Omit<Device, 'deviceUuid'>>({
-  ios: { label: 'iPhone', platform: 'ios', clientKind: 'iOS app' },
+  ios: {
+    label: defaultLabel('ios', Platform.constants),
+    platform: 'ios',
+    clientKind: 'iOS app',
+  },
   default: {
-    label: 'Android phone',
+    label: defaultLabel('android', Platform.constants),
     platform: 'android',
     clientKind: 'Android app',
   },

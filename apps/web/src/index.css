@@ -120,29 +120,51 @@ button:active:not(:disabled) {
   letter-spacing: -0.01em;
 }
 
-.pairing form {
-  display: grid;
-  gap: 8px;
-}
-
 .pin {
   font: 56px/1.1 var(--serif);
   letter-spacing: 0.2em;
 }
 
-.input.pin {
-  max-width: 8ch;
-  font-size: 40px;
+/* Four boxes over one transparent input (PinBoxes). */
+.pin-boxes {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  width: max-content;
+  margin: 4px 0;
+}
+
+.pin-box {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 64px;
+  border-bottom: 2px solid var(--hairline);
+  font: 40px/1 var(--serif);
+}
+
+.pin-box.filled {
+  border-bottom-color: var(--ink);
+}
+
+.pin-boxes:focus-within .pin-box.current {
+  border-bottom-color: var(--accent);
+}
+
+.pin-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  opacity: 0;
+  font-size: 16px; /* no iOS zoom on focus */
+  caret-color: transparent;
+  cursor: text;
 }
 
 .note {
   color: var(--accent);
   font: italic 14px var(--serif);
-}
-
-.actions {
-  display: flex;
-  gap: 20px;
 }
 
 .pairing .link {

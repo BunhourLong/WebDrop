@@ -16,7 +16,7 @@ import {
 import { loadDevice } from '../src/device';
 import { loadHistory } from '../src/history';
 import type { Storage } from '../src/storage';
-import { TRUSTED_KEY } from '../src/trusted';
+import { TRUSTED_KEY, removeTrusted } from '../src/trusted';
 import { useRoom, type Device } from '../src/useRoom';
 import { FakeAuth, FakeStore } from './cloud/fakes';
 
@@ -444,4 +444,15 @@ test('forgetting a peer deletes its pair from the cloud', async () => {
 
   act(() => result.current.forget(other.deviceUuid));
   await waitFor(() => expect(store.docs.has(path)).toBe(false));
+});
+
+test('a removal made on another screen (Settings) shows on Home', () => {
+  const client = fakeClient();
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+  client.push([peer, other]);
+  client.emit('pairing:paired', { peer: 'b' });
+  expect(result.current.trusted).toHaveProperty(other.deviceUuid);
+
+  act(() => void removeTrusted(storage, other.deviceUuid));
+  expect(result.current.trusted).toEqual({});
 });

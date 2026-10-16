@@ -1,11 +1,5 @@
 import { useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Modal, Text, View } from 'react-native';
 import {
   pairingFailedText,
   useSecondsLeft,
@@ -13,6 +7,7 @@ import {
 } from '@webdrop/client';
 import { pinSchema, type PeerId, type Pin } from '@shared/events';
 import _styles from '@styles';
+import PinEntry from './PinEntry';
 import PressableScale from './PressableScale';
 
 type Props = {
@@ -31,10 +26,12 @@ export default function PairingSheet({
 }: Props) {
   const [pin, setPin] = useState('');
 
-  const submit = () => {
-    if (!pinSchema.safeParse(pin).success) return;
-    onRedeemPin(pairing.peer, pin);
-    setPin('');
+  // The 4th digit sends it; the cells clear for a retry if it was wrong.
+  const type = (next: string) => {
+    if (pinSchema.safeParse(next).success) {
+      onRedeemPin(pairing.peer, next);
+      setPin('');
+    } else setPin(next);
   };
 
   const button = (text: string, onPress: () => void, primary = false) => (
@@ -81,23 +78,13 @@ export default function PairingSheet({
               <Text style={_styles.modalBody}>
                 Type the PIN shown on {label}.
               </Text>
-              <TextInput
-                value={pin}
-                onChangeText={text => setPin(text.replace(/\D/g, ''))}
-                onSubmitEditing={submit}
-                keyboardType="number-pad"
-                maxLength={4} // pinSchema
-                autoFocus
-                accessibilityLabel="PIN"
-                style={[_styles.input, _styles.pinDigit, _styles.textCenter]}
-              />
+              <PinEntry value={pin} onChange={type} />
               {pairing.attemptsLeft ? (
                 <Text style={_styles.pinCountdown}>
                   Wrong PIN, {pairing.attemptsLeft} tries left.
                 </Text>
               ) : null}
               <View style={_styles.modalActions}>
-                {button('Pair', submit, true)}
                 {button('Decline', onClose)}
               </View>
             </>

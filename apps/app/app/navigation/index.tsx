@@ -13,6 +13,7 @@ import BubbleTabBar from 'components/BubbleTabBar';
 import HistoryContainer from 'screens/History/HistoryContainer';
 import HistoryDetailContainer from 'screens/HistoryDetail/HistoryDetailContainer';
 import HomeContainer from 'screens/Home/HomeContainer';
+import SettingsContainer from 'screens/Settings/SettingsContainer';
 
 export type RootStack = {
   Tabs: undefined;
@@ -32,6 +33,10 @@ function HistoryIcon({ color, size }: { color: string; size: number }) {
   return <Ionicons name="time" color={color} size={size} />;
 }
 
+function SettingsIcon({ color, size }: { color: string; size: number }) {
+  return <Ionicons name="settings" color={color} size={size} />;
+}
+
 function Tabs() {
   return (
     <Tab.Navigator tabBar={renderTabBar} screenOptions={{ headerShown: false }}>
@@ -44,6 +49,11 @@ function Tabs() {
         name="History"
         component={HistoryContainer}
         options={{ tabBarIcon: HistoryIcon }}
+      />
+      <Tab.Screen
+        name="Settings"
+        component={SettingsContainer}
+        options={{ tabBarIcon: SettingsIcon }}
       />
     </Tab.Navigator>
   );

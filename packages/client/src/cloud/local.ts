@@ -12,7 +12,7 @@ import {
 import { DEVICE_KEY } from '../device';
 import { HISTORY_KEY, mergeHistory } from '../history';
 import { readJson, type Storage } from '../storage';
-import { TRUSTED_KEY, loadTrusted, mergeTrusted } from '../trusted';
+import { clearTrusted, loadTrusted, mergeTrusted } from '../trusted';
 
 const localIdentitySchema = deviceIdentitySchema.omit({ lastSeenAt: true });
 
@@ -58,7 +58,7 @@ export function localTrustedPairs(storage: Storage): TrustedPair[] {
 
 /** Guest data: trusted pairs and history. The device identity stays. */
 export function clearGuestData(storage: Storage): void {
-  storage.delete(TRUSTED_KEY);
+  clearTrusted(storage);
   storage.delete(HISTORY_KEY);
 }
 

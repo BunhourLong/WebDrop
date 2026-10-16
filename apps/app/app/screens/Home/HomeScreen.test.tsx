@@ -84,21 +84,22 @@ test('sender sees the PIN digits and can cancel', async () => {
   expect(onClosePairing).toHaveBeenCalledWith('other');
 });
 
-test('receiver types the PIN; only 4 digits are sent', async () => {
+test('receiver types the PIN into 4 cells; the 4th digit sends it', async () => {
   const { tree, onRedeemPin } = await renderHome({
     pairing: { step: 'entering', peer: 'other', attemptsLeft: 2 },
   });
   expect(texts(tree)).toContain('Wrong PIN, 2 tries left.');
+  expect(texts(tree)).not.toContain('Pair');
   const field = () => tree.root.findByProps({ accessibilityLabel: 'PIN' });
 
   await act(() => field().props.onChangeText('04a2'));
   expect(field().props.value).toBe('042');
-  await press(tree, 'Pair');
+  expect(texts(tree)).toEqual(expect.arrayContaining(['0', '4', '2']));
   expect(onRedeemPin).not.toHaveBeenCalled();
 
   await act(() => field().props.onChangeText('0420'));
-  await press(tree, 'Pair');
   expect(onRedeemPin).toHaveBeenCalledWith('other', '0420');
+  expect(field().props.value).toBe('');
 });
 
 test('shows why a pairing ended', async () => {
