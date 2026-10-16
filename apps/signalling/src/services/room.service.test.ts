@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { env } from '../config/env.js';
@@ -7,7 +8,7 @@ import * as rooms from './room.service.js';
 let n = 0;
 const peer = () => ({
   peerId: `p${++n}`,
-  deviceUuid: '0b6c1e8e-4d0a-4c2b-9a51-3f1f0c2d7e11',
+  deviceUuid: randomUUID(),
   label: 'Pixel',
   platform: 'android' as const,
   clientKind: 'Android app',
@@ -60,6 +61,30 @@ test('joinRoom creates the room on first join; rejoining is a no-op', () => {
   rooms.joinRoom({ ...b, roomKey });
   const again = rooms.joinRoom({ ...b, roomKey });
   assert.equal(again.peers.length, 2);
+});
+
+test('joinRoom rejects a second socket with the same deviceUuid', () => {
+  const roomKey = freshKey();
+  const real = peer();
+  rooms.joinRoom({ ...real, roomKey });
+
+  const impostor = { ...peer(), deviceUuid: real.deviceUuid };
+  assert.throws(
+    () => rooms.joinRoom({ ...impostor, roomKey }),
+    code('DEVICE_IN_USE'),
+  );
+  // The real device's retried join is still a no-op, not a clash.
+  assert.equal(rooms.joinRoom({ ...real, roomKey }).peers.length, 1);
+
+  // Once the first socket is gone (disconnect, or its ping timed out), the
+  // same device can join again on a new socket.
+  rooms.removePeerEverywhere(real.peerId);
+  const back = rooms.joinRoom({ ...impostor, roomKey });
+  assert.equal(back.self.deviceUuid, real.deviceUuid);
+
+  // Another room may hold the same uuid: trust only matters within a room.
+  const elsewhere = { ...peer(), deviceUuid: real.deviceUuid };
+  rooms.joinRoom({ ...elsewhere, roomKey: freshKey() });
 });
 
 test('joinRoom rejects a full room and a peer in another room', () => {

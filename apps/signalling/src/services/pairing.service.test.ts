@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { env } from '../config/env.js';
@@ -11,7 +12,7 @@ const join = (roomKey: string) => {
   rooms.joinRoom({
     roomKey,
     peerId,
-    deviceUuid: '0b6c1e8e-4d0a-4c2b-9a51-3f1f0c2d7e11',
+    deviceUuid: randomUUID(),
     label: 'Pixel',
     platform: 'android',
     clientKind: 'Android app',
