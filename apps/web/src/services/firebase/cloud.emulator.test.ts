@@ -304,9 +304,9 @@ describe('signed in', () => {
     const { uid } = await s.cloud.session.signIn(email, PASSWORD);
 
     const paths = await pathsUnder(uid);
-    expect(paths.filter(p => p.includes('/trustedPairs/')).sort()).toEqual(
+    expect(paths.filter(p => p.includes('/pairings/')).sort()).toEqual(
       [1, 2, 3].map(
-        n => `users/${uid}/devices/${DEVICE_UUID}/trustedPairs/${uuid(n)}`,
+        n => `users/${uid}/devices/${DEVICE_UUID}/pairings/${uuid(n)}`,
       ),
     );
     expect(paths).toContain(`users/${uid}/devices/${DEVICE_UUID}`);

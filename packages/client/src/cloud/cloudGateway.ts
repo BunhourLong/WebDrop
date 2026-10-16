@@ -17,10 +17,6 @@ import {
   pairDoc,
   pairFromFirestore,
   pairToFirestore,
-  pairingDoc,
-  pairingFromFirestore,
-  pairingToFirestore,
-  pairingsCol,
   pairsCol,
   transferDoc,
   transferFromFirestore,
@@ -30,7 +26,6 @@ import {
   userToFirestore,
   type DeviceIdentity,
   type HistoryRecord,
-  type PairingRecord,
   type TrustedPair,
 } from '@webdrop/shared/firestore';
 import {
@@ -66,12 +61,8 @@ export interface CloudGateway {
   upsertPair(pair: TrustedPair, deviceUuid: string): Promise<boolean>;
   /** D5: every pair in batches of at most BATCH_LIMIT. */
   upsertPairs(pairs: TrustedPair[], deviceUuid: string): Promise<boolean>;
-  /** A finished PIN pairing (write-once). */
-  uploadPairing(record: PairingRecord): Promise<boolean>;
   /** One device's trusted pairs, at most QUERY_LIMIT_MAX. */
   fetchPairs(deviceUuid: string): Promise<TrustedPair[]>;
-  /** The newest QUERY_LIMIT_MAX pairings, every device. */
-  fetchPairings(): Promise<PairingRecord[]>;
   /** UC-9 forget. */
   deletePair(peerUuid: string, deviceUuid: string): Promise<boolean>;
   /** Calls `h` once, when the record's write reaches the server (U4.6). */
@@ -258,13 +249,6 @@ export function createCloudGateway({
       );
     },
 
-    async uploadPairing(record) {
-      const data = pairingToFirestore(record, ts);
-      return write('uploadPairing', uid =>
-        store.set(pairingDoc(uid, record.id), data),
-      );
-    },
-
     async fetchPairs(deviceUuid) {
       const u = user();
       if (!u) return [];
@@ -272,18 +256,6 @@ export function createCloudGateway({
         limit: QUERY_LIMIT_MAX,
       });
       return readable(page, 'pair', d => pairFromFirestore(d.id, d.data, ts));
-    },
-
-    async fetchPairings() {
-      const u = user();
-      if (!u) return [];
-      const page = await store.query(pairingsCol(u.uid), {
-        orderBy: { field: 'at', direction: 'desc' },
-        limit: QUERY_LIMIT_MAX,
-      });
-      return readable(page, 'pairing', d =>
-        pairingFromFirestore(d.id, d.data, ts),
-      );
     },
 
     async deletePair(peerUuid, deviceUuid) {
@@ -318,10 +290,12 @@ export function createCloudGateway({
       if (!u) throw new Error('deleteAllUserData: not signed in');
       const { uid } = u;
       await deleteAll(transfersCol(uid));
-      await deleteAll(pairingsCol(uid));
+      // A device's subcollections first: deleting a doc leaves its children.
+      const deviceData = (id: string) => deleteAll(pairsCol(uid, id));
+      // This device's may exist without its device doc (written before it).
       const local = localDeviceUuid();
-      if (local) await deleteAll(pairsCol(uid, local));
-      await deleteAll(devicesCol(uid), id => deleteAll(pairsCol(uid, id)));
+      if (local) await deviceData(local);
+      await deleteAll(devicesCol(uid), deviceData);
       await store.batch([{ type: 'delete', path: userDoc(uid) }]);
     },
   };

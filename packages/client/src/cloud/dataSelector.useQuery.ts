@@ -49,7 +49,7 @@ export enum LIST_DATA_TYPE {
   USER = 'USER',
   /** `users/{uid}/devices`. */
   DEVICES = 'DEVICES',
-  /** `users/{uid}/devices/{deviceUuid}/trustedPairs`. */
+  /** `users/{uid}/devices/{deviceUuid}/pairings`: the devices it paired with. */
   TRUSTED_PAIRS = 'TRUSTED_PAIRS',
   /** `users/{uid}/transfers`. */
   TRANSFERS = 'TRANSFERS',

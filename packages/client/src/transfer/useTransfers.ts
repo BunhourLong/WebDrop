@@ -1,0 +1,279 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Peer, PeerId } from '@webdrop/shared';
+import type { Outcome } from '@webdrop/shared/firestore';
+import type { RoomHooks } from '../cloud';
+import { addHistory, type TransferEntry } from '../history';
+import type { CreatePeer } from '../peer';
+import type { Storage } from '../storage';
+import type { RoomLink } from '../useRoom';
+import {
+  onIncomingTransfer,
+  sendFiles,
+  type IncomingTransfer,
+  type OutgoingFile,
+} from './controller';
+import type { OfferedFile, TransferOutcome } from './transfer';
+
+/** One transfer as a screen shows it. */
+export type TransferView = {
+  /** The offer id. */
+  id: string;
+  peer: PeerId;
+  direction: 'out' | 'in';
+  files: OfferedFile[];
+  totalBytes: number;
+  /**
+   * out: waiting (for accept) -> sending -> outcome.
+   * in: offered (asking you) -> receiving -> outcome.
+   */
+  status: 'waiting' | 'offered' | 'sending' | 'receiving' | TransferOutcome;
+  /** 0-100. */
+  percent: number;
+  /** Bytes per second. */
+  speed: number;
+};
+
+export type TransferOptions = {
+  iceServers?: string[];
+  /** A received file, checked (SHA-256) and whole. */
+  onFile(file: OfferedFile, data: ArrayBuffer, from: PeerId): void;
+  /** A transfer with `peer` finished `done`, either way. */
+  onDone?(peer: PeerId): void;
+  /** Where each finished transfer is logged (`webdrop.history`). */
+  storage?: Storage;
+  /** Hears each logged transfer, e.g. `cloud.roomHooks` to upload it. */
+  hooks?: RoomHooks;
+  /** The device behind a socket id, for the log (its uuid and label). */
+  peerOf?(peer: PeerId): Peer | undefined;
+};
+
+/** What the log needs about a transfer, gathered while it runs. */
+type Running = {
+  peer: Peer | undefined;
+  direction: TransferEntry['direction'];
+  files: OfferedFile[];
+  totalBytes: number;
+  startedAt: number;
+  sha256?: string[];
+};
+
+/** The engine's outcome as history stores it (Outcome). */
+export function historyOutcome(outcome: TransferOutcome): Outcome {
+  if (outcome === 'done') return 'completed';
+  // Not answered in time counts as not accepted.
+  if (outcome === 'declined' || outcome === 'expired') return 'declined';
+  if (outcome === 'cancelled') return 'cancelled';
+  return 'failed';
+}
+
+const ACTIVE = new Set(['waiting', 'offered', 'sending', 'receiving']);
+/** True once a transfer has an outcome. */
+export const isEnded = (t: TransferView) => !ACTIVE.has(t.status);
+
+/** `bytes` as B / KB / MB / GB, for transfer sizes and speeds. */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
+/**
+ * Sends and receives files over `link` (from `useRoom`), keeping a list for
+ * the screen. Incoming offers wait in the list until accepted or declined.
+ */
+export function useTransfers(
+  link: RoomLink | undefined,
+  createPeer: CreatePeer,
+  options: TransferOptions,
+) {
+  const [transfers, setTransfers] = useState<TransferView[]>([]);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const cancels = useRef(new Map<string, () => void>());
+  const incoming = useRef(new Map<string, IncomingTransfer>());
+  const running = useRef(new Map<string, Running>());
+
+  const begin = useCallback(
+    (id: string, peer: PeerId, run: Omit<Running, 'peer' | 'startedAt'>) =>
+      running.current.set(id, {
+        ...run,
+        // Looked up now: the peer may have left by the time it ends.
+        peer: optionsRef.current.peerOf?.(peer),
+        startedAt: Date.now(),
+      }),
+    [],
+  );
+
+  /** Logs a transfer once, when it ends: locally, then to the hooks. */
+  const log = useCallback((id: string, outcome: TransferOutcome) => {
+    const run = running.current.get(id);
+    running.current.delete(id);
+    if (!run?.peer) return;
+    const result = historyOutcome(outcome);
+    const entry: TransferEntry = {
+      kind: 'transfer',
+      id,
+      at: Date.now(),
+      startedAt: run.startedAt,
+      deviceUuid: run.peer.deviceUuid,
+      label: run.peer.label,
+      platform: run.peer.platform,
+      direction: run.direction,
+      outcome: result,
+      totalBytes: run.totalBytes,
+      files: run.files.map((f, i) => ({
+        name: f.name,
+        sizeBytes: f.size,
+        mimeType: f.mime,
+        // Only a completed transfer's files were checked whole.
+        ...(result === 'completed' && run.sha256?.[i]
+          ? { sha256: run.sha256[i] }
+          : {}),
+      })),
+    };
+    const { storage, hooks } = optionsRef.current;
+    if (storage) addHistory(storage, entry);
+    hooks?.onHistory?.(entry);
+  }, []);
+
+  const update = useCallback(
+    (id: string, change: Partial<TransferView>) =>
+      setTransfers(list =>
+        list.map(t => (t.id === id ? { ...t, ...change } : t)),
+      ),
+    [],
+  );
+
+  /** `id` is read when an event fires: a sender only learns it afterwards. */
+  const events = useCallback(
+    (id: () => string, peer: PeerId, status: TransferView['status']) => ({
+      onProgress: ({ percent, speed }: { percent: number; speed: number }) =>
+        update(id(), { status, percent, speed }),
+      onHashes(sha256: string[]) {
+        const run = running.current.get(id());
+        if (run) run.sha256 = sha256;
+      },
+      onEnd(outcome: TransferOutcome) {
+        log(id(), outcome);
+        cancels.current.delete(id());
+        update(id(), {
+          status: outcome,
+          ...(outcome === 'done' ? { percent: 100 } : {}),
+        });
+        if (outcome === 'done') optionsRef.current.onDone?.(peer);
+      },
+    }),
+    [update, log],
+  );
+
+  useEffect(() => {
+    if (!link) return;
+    const deps = {
+      ...link,
+      createPeer,
+      iceServers: optionsRef.current.iceServers,
+    };
+    return onIncomingTransfer(deps, transfer => {
+      const { offer, from } = transfer;
+      incoming.current.set(offer.offerId, transfer);
+      begin(offer.offerId, from, {
+        direction: 'received',
+        files: offer.files,
+        totalBytes: offer.totalBytes,
+      });
+      setTransfers(list => [
+        {
+          id: offer.offerId,
+          peer: from,
+          direction: 'in',
+          files: offer.files,
+          totalBytes: offer.totalBytes,
+          status: 'offered',
+          percent: 0,
+          speed: 0,
+        },
+        ...list,
+      ]);
+    });
+  }, [link, createPeer, begin]);
+
+  /** Offers `files` to `to`. Returns an error message if it can't start. */
+  const send = useCallback(
+    (to: PeerId, files: OutgoingFile[]): string | undefined => {
+      if (!link) return 'Not connected yet';
+      // Events only fire after sendFiles returns, so `id` is set by then.
+      let id = '';
+      let started: ReturnType<typeof sendFiles>;
+      try {
+        started = sendFiles(
+          { ...link, createPeer, iceServers: optionsRef.current.iceServers },
+          to,
+          files,
+          events(() => id, to, 'sending'),
+        );
+      } catch (e) {
+        return (e as Error).message;
+      }
+      const { offer, cancel } = started;
+      id = offer.offerId;
+      begin(id, to, {
+        direction: 'sent',
+        files: offer.files,
+        totalBytes: offer.totalBytes,
+      });
+      cancels.current.set(offer.offerId, cancel);
+      setTransfers(list => [
+        {
+          id: offer.offerId,
+          peer: to,
+          direction: 'out',
+          files: offer.files,
+          totalBytes: offer.totalBytes,
+          status: 'waiting',
+          percent: 0,
+          speed: 0,
+        },
+        ...list,
+      ]);
+      return undefined;
+    },
+    [link, createPeer, events, begin],
+  );
+
+  const accept = useCallback(
+    (id: string) => {
+      const transfer = incoming.current.get(id);
+      if (!transfer) return;
+      incoming.current.delete(id);
+      update(id, { status: 'receiving' });
+      const { cancel } = transfer.accept({
+        ...events(() => id, transfer.from, 'receiving'),
+        onFile: (file, data) =>
+          optionsRef.current.onFile(file, data, transfer.from),
+      });
+      cancels.current.set(id, cancel);
+    },
+    [events, update],
+  );
+
+  const decline = useCallback(
+    (id: string) => {
+      incoming.current.get(id)?.decline();
+      incoming.current.delete(id);
+      update(id, { status: 'declined' });
+      log(id, 'declined');
+    },
+    [update, log],
+  );
+
+  const cancel = useCallback((id: string) => cancels.current.get(id)?.(), []);
+
+  /** Removes a finished transfer from the list. */
+  const dismiss = useCallback(
+    (id: string) => setTransfers(list => list.filter(t => t.id !== id)),
+    [],
+  );
+
+  return { transfers, send, accept, decline, cancel, dismiss };
+}

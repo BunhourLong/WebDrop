@@ -5,6 +5,7 @@ import {
   type PairingFailedPayload,
   type Peer,
   type PeerId,
+  type RoomId,
   type Pin,
 } from '@webdrop/shared';
 import {
@@ -16,7 +17,17 @@ import { saveDeviceLabel, uuidV4 } from './device';
 import { addHistory, type HistoryEntry } from './history';
 import type { RoomHooks } from './cloud';
 import type { Storage } from './storage';
-import { loadTrusted, trustPeer } from './trusted';
+import {
+  isTrusted,
+  loadTrusted,
+  onTrustedChange,
+  removeTrusted,
+  touchTrusted,
+  trustPeer,
+} from './trusted';
+
+/** A joined room's connection: what the transfer controller needs. */
+export type RoomLink = { client: SignallingClient; roomId: RoomId };
 
 /** Who this device says it is on `room:join`. */
 export type Device = Omit<JoinRoomPayload, 'schemaVersion'>;
@@ -64,12 +75,20 @@ export function useRoom(
   const [pairing, setPairing] = useState<Pairing>();
   const [trusted, setTrusted] = useState(() => loadTrusted(storage));
   const clientRef = useRef<SignallingClient>(null);
+  // The joined connection, for transfers (sendFiles / onIncomingTransfer).
+  const [link, setLink] = useState<RoomLink>();
   // Every peer seen this session by socket id: a pairing's peer may have left
   // the room by the time its outcome lands.
   const seenRef = useRef(new Map<PeerId, Peer>());
   const prevPairingRef = useRef<Pairing>(undefined);
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
+
+  // A pairing or removal made elsewhere (Settings, a cloud merge) shows here.
+  useEffect(
+    () => onTrustedChange(() => setTrusted(loadTrusted(storage))),
+    [storage],
+  );
 
   useEffect(() => {
     // A cleaned-up effect's join rejects on disconnect (StrictMode does this
@@ -83,6 +102,11 @@ export function useRoom(
       setPeers(state.peers);
       setSelfId(client.socket.id);
       setError(undefined);
+      setLink(l =>
+        l?.client === client && l.roomId === state.roomKey
+          ? l
+          : { client, roomId: state.roomKey },
+      );
     });
     client.socket.on('pairing:request', ({ from }) =>
       setPairing({ step: 'entering', peer: from }),
@@ -111,6 +135,7 @@ export function useRoom(
     return () => {
       live = false;
       clientRef.current = null;
+      setLink(undefined);
       client.disconnect();
     };
   }, [url, device, storage]);
@@ -161,13 +186,41 @@ export function useRoom(
     [storage],
   );
 
-  /** Sender: asks the server for a PIN to show; `to` is asked to type it. */
-  const pair = useCallback((to: PeerId) => {
-    clientRef.current
-      ?.createPin({ to })
-      .then(issued => setPairing({ step: 'showing', peer: to, ...issued }))
-      .catch((e: Error) => setError(e.message));
-  }, []);
+  /**
+   * Sender: asks the server for a PIN to show; `to` is asked to type it.
+   * A trusted peer is already paired, so it gets no PIN.
+   */
+  const pair = useCallback(
+    (to: PeerId) => {
+      const target = seenRef.current.get(to);
+      if (target && isTrusted(loadTrusted(storage), target.deviceUuid)) return;
+      clientRef.current
+        ?.createPin({ to })
+        .then(issued => setPairing({ step: 'showing', peer: to, ...issued }))
+        .catch((e: Error) => setError(e.message));
+    },
+    [storage],
+  );
+
+  /** Removes a trusted peer (UC-9): the next pairing with it needs a PIN. */
+  const forget = useCallback(
+    (peerUuid: string) => {
+      setTrusted(removeTrusted(storage, peerUuid));
+      hooksRef.current?.onForgotten?.(peerUuid);
+    },
+    [storage],
+  );
+
+  /** A trusted peer was just used (e.g. a transfer): updates `lastUsedAt`. */
+  const markUsed = useCallback(
+    (peerUuid: string) => {
+      const next = touchTrusted(storage, peerUuid);
+      setTrusted(next);
+      if (next[peerUuid])
+        hooksRef.current?.onTrusted?.(peerUuid, next[peerUuid]);
+    },
+    [storage],
+  );
 
   /** Receiver: sends the PIN typed for `from`. Success arrives as `paired`. */
   const redeemPin = useCallback((from: PeerId, pin: Pin) => {
@@ -203,10 +256,13 @@ export function useRoom(
     peers,
     selfId,
     error,
+    link,
     rename,
     pairing,
     trusted,
     pair,
+    forget,
+    markUsed,
     redeemPin,
     closePairing,
   };

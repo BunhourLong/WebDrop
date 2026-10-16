@@ -71,6 +71,9 @@ export class SignallingError extends Error {
 
 /** Emits are buffered while offline; don't let a call hang forever. */
 const ACK_TIMEOUT_MS = 10_000;
+/** DEVICE_IN_USE retries: 6 x 1 s outlasts the server's ~4 s ping timeout. */
+export const JOIN_RETRY_MS = 1_000;
+export const JOIN_RETRIES = 6;
 
 type Event = keyof ClientToServerEvents;
 type AckData<E extends Event> =
@@ -87,6 +90,8 @@ export function createSignallingClient(
 
   /** The last join, re-sent on every (re)connect: a new socket is a new peer. */
   let joined: JoinRoomPayload | null = null;
+  /** Set by disconnect(): stops join retries. */
+  let closed = false;
 
   async function request<E extends Event>(
     event: E,
@@ -104,11 +109,31 @@ export function createSignallingClient(
     return result.data;
   }
 
+  /**
+   * Joins, retrying while the server says this device is already in the room:
+   * after a network drop, our old socket stays listed until its ping times
+   * out (~4 s). Stops once the client has left or disconnected.
+   */
+  async function join(payload: JoinRoomPayload): Promise<RoomJoinedPayload> {
+    for (let retries = 0; ; retries++) {
+      try {
+        return await request('room:join', payload);
+      } catch (error) {
+        const inUse =
+          error instanceof SignallingError && error.code === 'DEVICE_IN_USE';
+        if (!inUse || retries >= JOIN_RETRIES || !joined || closed) throw error;
+        await new Promise<void>((resolve) =>
+          setTimeout(() => resolve(), JOIN_RETRY_MS),
+        );
+      }
+    }
+  }
+
   // A join made while offline is flushed right before this fires, so it may
   // be sent twice; the server treats a repeat join as a no-op.
   socket.on('connect', () => {
     if (!joined) return;
-    request('room:join', joined).catch((error) =>
+    join(joined).catch((error) =>
       console.warn('signalling: rejoin failed', error),
     );
   });
@@ -116,15 +141,17 @@ export function createSignallingClient(
   return {
     socket,
     connect() {
+      closed = false;
       socket.connect();
     },
     disconnect() {
+      closed = true;
       socket.disconnect();
     },
 
     joinRoom(payload) {
       joined = payload;
-      return request('room:join', payload);
+      return join(payload);
     },
     async leaveRoom() {
       joined = null;

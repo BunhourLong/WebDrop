@@ -8,3 +8,13 @@ jest.mock('react-native-haptic-feedback', () => ({ trigger: jest.fn() }));
 jest.mock('@react-native-firebase/app', () => ({ getApps: () => [] }));
 jest.mock('@react-native-firebase/auth', () => ({}));
 jest.mock('@react-native-firebase/firestore', () => ({}));
+
+// Native modules Home imports; app/services/webrtc/peer.test.ts mocks WebRTC
+// in detail.
+jest.mock('react-native-webrtc', () => ({ RTCPeerConnection: jest.fn() }));
+jest.mock('@react-native-documents/picker', () => ({
+  pick: jest.fn(),
+  errorCodes: {},
+  isErrorWithCode: () => false,
+}));
+jest.mock('react-native-fs', () => ({}));

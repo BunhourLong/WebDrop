@@ -111,6 +111,10 @@ export type TransferOffer = z.infer<typeof transferOfferSchema>;
 export const SOCKET_ERROR_CODES = [
   'BAD_REQUEST',
   'ROOM_FULL',
+  /** room:join: another live socket in the room already has this deviceUuid. */
+  'DEVICE_IN_USE',
+  /** pairing:create-pin: too many requests from this socket; wait and retry. */
+  'RATE_LIMITED',
   'PIN_INVALID',
   'PIN_EXPIRED',
   'PEER_NOT_FOUND',

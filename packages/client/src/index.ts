@@ -1,13 +1,15 @@
 export * from './signaling.client';
 export * from './useRoom';
+export * from './useTrustedPeers';
 export * from './useSecondsLeft';
 export * from './device';
 export type * from './peer';
-export type * from './storage';
+export * from './storage';
 export * from './trusted';
 export * from './history';
 export * from './transfer/chunker';
 export * from './transfer/transfer';
 export * from './transfer/controller';
 export * from './transfer/compression';
+export * from './transfer/useTransfers';
 export * from './cloud';

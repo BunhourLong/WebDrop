@@ -1,5 +1,5 @@
 import type { Platform } from '@webdrop/shared';
-import type { Storage } from './storage';
+import { readJson, type Storage } from './storage';
 import type { Device } from './useRoom';
 
 /** DESIGN §5 `webdrop.device`: this install's identity, made once. */
@@ -36,22 +36,35 @@ export function loadDevice(
   fresh: Omit<Device, 'deviceUuid'>,
   now = Date.now(),
 ): Device {
-  const raw = storage.getString(DEVICE_KEY);
-  const saved: StoredDevice = raw
-    ? JSON.parse(raw)
-    : {
-        uuid: uuidV4(),
-        label: fresh.label,
-        platform: fresh.platform,
-        createdAt: now,
-      };
-  if (!raw) storage.set(DEVICE_KEY, JSON.stringify(saved));
+  // A corrupt identity is dropped and minted again: a new uuid beats a
+  // blank screen.
+  let saved = readStoredDevice(storage);
+  if (!saved) {
+    saved = {
+      uuid: uuidV4(),
+      label: fresh.label,
+      platform: fresh.platform,
+      createdAt: now,
+    };
+    storage.set(DEVICE_KEY, JSON.stringify(saved));
+  }
   return { ...fresh, deviceUuid: saved.uuid, label: saved.label };
 }
 
 /** Keeps a rename across restarts; the uuid never changes (CO-10). */
 export function saveDeviceLabel(storage: Storage, label: string) {
-  const raw = storage.getString(DEVICE_KEY);
-  if (raw)
-    storage.set(DEVICE_KEY, JSON.stringify({ ...JSON.parse(raw), label }));
+  const saved = readStoredDevice(storage);
+  if (saved) storage.set(DEVICE_KEY, JSON.stringify({ ...saved, label }));
+}
+
+function readStoredDevice(storage: Storage): StoredDevice | undefined {
+  return readJson<StoredDevice | undefined>(
+    storage,
+    DEVICE_KEY,
+    undefined,
+    value => {
+      const v = value as Partial<StoredDevice> | null;
+      return typeof v?.uuid === 'string' && typeof v.label === 'string';
+    },
+  );
 }

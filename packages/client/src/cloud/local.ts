@@ -6,13 +6,12 @@ import {
   deviceIdentitySchema,
   trustedPairSchema,
   type DeviceIdentity,
-  type PairingRecord,
   type TrustedPair,
 } from '@webdrop/shared/firestore';
 import { DEVICE_KEY } from '../device';
-import { HISTORY_KEY, mergeHistory } from '../history';
-import type { Storage } from '../storage';
-import { TRUSTED_KEY, loadTrusted, mergeTrusted } from '../trusted';
+import { HISTORY_KEY } from '../history';
+import { readJson, type Storage } from '../storage';
+import { clearTrusted, loadTrusted, mergeTrusted } from '../trusted';
 
 const localIdentitySchema = deviceIdentitySchema.omit({ lastSeenAt: true });
 
@@ -24,9 +23,12 @@ const localIdentitySchema = deviceIdentitySchema.omit({ lastSeenAt: true });
 export function localDeviceIdentity(
   storage: Storage,
 ): Omit<DeviceIdentity, 'lastSeenAt'> | undefined {
-  const raw = storage.getString(DEVICE_KEY);
-  if (!raw) return undefined;
-  const saved = JSON.parse(raw) as Record<string, unknown>;
+  const saved = readJson<Record<string, unknown> | undefined>(
+    storage,
+    DEVICE_KEY,
+    undefined,
+  );
+  if (!saved) return undefined;
   const parsed = localIdentitySchema.safeParse({
     deviceUuid: saved.uuid,
     label: typeof saved.label === 'string' ? saved.label.trim() : saved.label,
@@ -55,19 +57,17 @@ export function localTrustedPairs(storage: Storage): TrustedPair[] {
 
 /** Guest data: trusted pairs and history. The device identity stays. */
 export function clearGuestData(storage: Storage): void {
-  storage.delete(TRUSTED_KEY);
+  clearTrusted(storage);
   storage.delete(HISTORY_KEY);
 }
 
 /**
- * Local storage as a cache of the cloud: merges this device's cloud pairs
- * and pairing history in (newest `lastUsedAt` wins, history by id).
+ * Local storage as a cache of the cloud: merges this device's cloud pairs in
+ * (newest `lastUsedAt` wins). Pairing attempts are local only.
  */
 export function mergeCloudIntoLocal(
   storage: Storage,
-  deviceUuid: string,
   pairs: TrustedPair[],
-  pairings: PairingRecord[],
 ): void {
   mergeTrusted(
     storage,
@@ -82,20 +82,5 @@ export function mergeCloudIntoLocal(
         },
       ]),
     ),
-  );
-  mergeHistory(
-    storage,
-    pairings
-      .filter(p => p.deviceUuid === deviceUuid)
-      .map(p => ({
-        kind: 'pairing',
-        id: p.id,
-        at: p.at,
-        deviceUuid: p.peerUuid,
-        label: p.peerLabel,
-        platform: p.peerPlatform,
-        role: p.role,
-        outcome: p.outcome,
-      })),
   );
 }

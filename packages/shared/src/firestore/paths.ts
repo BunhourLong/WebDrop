@@ -11,8 +11,9 @@ export const devicesCol = (uid: string) =>
 export const deviceDoc = (uid: string, deviceUuid: string) =>
   `${devicesCol(uid)}/${deviceUuid}`;
 
+/** The devices `deviceUuid` paired with, one doc per peer. */
 export const pairsCol = (uid: string, deviceUuid: string) =>
-  `${deviceDoc(uid, deviceUuid)}/${COLLECTIONS.trustedPairs}`;
+  `${deviceDoc(uid, deviceUuid)}/${COLLECTIONS.pairings}`;
 export const pairDoc = (uid: string, deviceUuid: string, peerUuid: string) =>
   `${pairsCol(uid, deviceUuid)}/${peerUuid}`;
 
@@ -20,8 +21,3 @@ export const transfersCol = (uid: string) =>
   `${userDoc(uid)}/${COLLECTIONS.transfers}`;
 export const transferDoc = (uid: string, transferId: string) =>
   `${transfersCol(uid)}/${transferId}`;
-
-export const pairingsCol = (uid: string) =>
-  `${userDoc(uid)}/${COLLECTIONS.pairings}`;
-export const pairingDoc = (uid: string, pairingId: string) =>
-  `${pairingsCol(uid)}/${pairingId}`;
