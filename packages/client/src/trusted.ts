@@ -1,5 +1,5 @@
 import type { Peer, Platform } from '@webdrop/shared';
-import type { Storage } from './storage';
+import { readJson, type Storage } from './storage';
 
 /**
  * DESIGN §5 `webdrop.trusted`, keyed by the peer's device UUID.
@@ -21,8 +21,7 @@ export type TrustedPeer = {
 export type TrustedPeers = Record<string, TrustedPeer>;
 
 export function loadTrusted(storage: Storage): TrustedPeers {
-  const raw = storage.getString(TRUSTED_KEY);
-  return raw ? JSON.parse(raw) : {};
+  return readJson<TrustedPeers>(storage, TRUSTED_KEY, {});
 }
 
 /** Saves `peer` as trusted (re-pairing refreshes it); returns the new map. */

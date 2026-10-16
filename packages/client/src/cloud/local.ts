@@ -11,7 +11,7 @@ import {
 } from '@webdrop/shared/firestore';
 import { DEVICE_KEY } from '../device';
 import { HISTORY_KEY, mergeHistory } from '../history';
-import type { Storage } from '../storage';
+import { readJson, type Storage } from '../storage';
 import { TRUSTED_KEY, loadTrusted, mergeTrusted } from '../trusted';
 
 const localIdentitySchema = deviceIdentitySchema.omit({ lastSeenAt: true });
@@ -24,9 +24,12 @@ const localIdentitySchema = deviceIdentitySchema.omit({ lastSeenAt: true });
 export function localDeviceIdentity(
   storage: Storage,
 ): Omit<DeviceIdentity, 'lastSeenAt'> | undefined {
-  const raw = storage.getString(DEVICE_KEY);
-  if (!raw) return undefined;
-  const saved = JSON.parse(raw) as Record<string, unknown>;
+  const saved = readJson<Record<string, unknown> | undefined>(
+    storage,
+    DEVICE_KEY,
+    undefined,
+  );
+  if (!saved) return undefined;
   const parsed = localIdentitySchema.safeParse({
     deviceUuid: saved.uuid,
     label: typeof saved.label === 'string' ? saved.label.trim() : saved.label,

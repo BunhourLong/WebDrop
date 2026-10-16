@@ -1,5 +1,5 @@
 import type { PairingFailedPayload, Platform } from '@webdrop/shared';
-import type { Storage } from './storage';
+import { readJson, type Storage } from './storage';
 
 /** DESIGN §5 `webdrop.history`: newest first, capped at 200 (DESIGN §1). */
 export const HISTORY_KEY = 'webdrop.history';
@@ -26,8 +26,7 @@ export type HistoryEntry = {
 };
 
 export function loadHistory(storage: Storage): HistoryEntry[] {
-  const raw = storage.getString(HISTORY_KEY);
-  return raw ? JSON.parse(raw) : [];
+  return readJson<HistoryEntry[]>(storage, HISTORY_KEY, [], Array.isArray);
 }
 
 export function addHistory(storage: Storage, entry: HistoryEntry): void {

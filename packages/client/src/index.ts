@@ -3,7 +3,7 @@ export * from './useRoom';
 export * from './useSecondsLeft';
 export * from './device';
 export type * from './peer';
-export type * from './storage';
+export * from './storage';
 export * from './trusted';
 export * from './history';
 export * from './transfer/chunker';
