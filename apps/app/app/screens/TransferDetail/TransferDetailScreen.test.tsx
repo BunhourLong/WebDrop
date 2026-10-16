@@ -24,23 +24,40 @@ const transfer: TransferEntry = {
 let tree!: ReactTestRenderer.ReactTestRenderer;
 afterEach(() => act(() => tree.unmount()));
 
-test("shows each file's name, type and size, and goes back", async () => {
+const texts = () => tree.root.findAllByType(Text).map(t => t.props.children);
+
+test('shows each file with its size, then the total, and goes back', async () => {
   const onBack = jest.fn();
   await act(() => {
     tree = ReactTestRenderer.create(
       <TransferDetailScreen transfer={transfer} onBack={onBack} />,
     );
   });
-  const texts = tree.root.findAllByType(Text).map(t => t.props.children);
-  expect(texts).toEqual(
+  expect(texts()).toEqual(
     expect.arrayContaining([
-      'Received from Pixel',
+      'From Pixel',
       'a.jpg',
-      'image/jpeg · 2.0 KB',
+      '2.0 KB',
       'b.pdf',
-      'application/pdf · 3.0 MB',
+      '3.0 MB',
+      'Total received',
     ]),
   );
+  expect(texts()).not.toContain('image/jpeg · 2.0 KB');
   await act(() => tree.root.findByType(PressableScale).props.onPress());
   expect(onBack).toHaveBeenCalled();
+});
+
+test('a transfer that never moved totals what was offered', async () => {
+  await act(() => {
+    tree = ReactTestRenderer.create(
+      <TransferDetailScreen
+        transfer={{ ...transfer, direction: 'sent', outcome: 'declined' }}
+        onBack={jest.fn()}
+      />,
+    );
+  });
+  expect(texts()).toEqual(
+    expect.arrayContaining(['To Pixel', 'Total offered']),
+  );
 });

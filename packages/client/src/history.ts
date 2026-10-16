@@ -56,6 +56,13 @@ export function loadHistory(storage: Storage): HistoryEntry[] {
   return readJson<HistoryEntry[]>(storage, HISTORY_KEY, [], Array.isArray);
 }
 
+/** Just the transfers, newest first: what the History screens list. */
+export function loadTransfers(storage: Storage): TransferEntry[] {
+  return loadHistory(storage).filter(
+    (e): e is TransferEntry => e.kind === 'transfer',
+  );
+}
+
 export function addHistory(storage: Storage, entry: HistoryEntry): void {
   const history = [entry, ...loadHistory(storage)].slice(0, HISTORY_LIMIT);
   storage.set(HISTORY_KEY, JSON.stringify(history));
@@ -65,6 +72,20 @@ export function addHistory(storage: Storage, entry: HistoryEntry): void {
 export function historyText(entry: HistoryEntry): string {
   return entry.kind === 'transfer' ? transferText(entry) : pairingText(entry);
 }
+
+/** Who a row is with: a transfer says which way, a pairing just the device. */
+export const historyWho = (entry: HistoryEntry) =>
+  entry.kind === 'transfer'
+    ? `${entry.direction === 'sent' ? 'To' : 'From'} ${entry.label}`
+    : entry.label;
+
+/** The label of a transfer's total: what moved, or only what was offered. */
+export const transferTotal = ({ direction, outcome }: TransferEntry) =>
+  outcome !== 'completed'
+    ? 'Total offered'
+    : direction === 'sent'
+    ? 'Total sent'
+    : 'Total received';
 
 function transferText({ direction, outcome, files }: TransferEntry): string {
   const what = files.length === 1 ? files[0].name : `${files.length} files`;

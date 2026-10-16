@@ -120,13 +120,13 @@ index.html           page shell + font links
 vite.config.ts       dev/preview on :19006 (in the server's CORS_ORIGINS), test env
 src/
   main.tsx           entry -> App.tsx
-  App.tsx            top navbar + hash routes: #/ Home, #/history, #/history/<deviceUuid> (one page mounted at a time)
+  App.tsx            top navbar + hash routes: #/ Home, #/history, #/history/<deviceUuid>, #/history/transfer/<id> (one page mounted at a time)
   index.css
   environment.ts     SIGNALLING_URL
   device.ts          this browser's identity (OS from the user agent)
   useActiveTab.ts    Web Lock: only one tab per browser joins the room
   screens/<Name>/    <Name>Container.tsx + <Name>Screen.tsx, same pattern as apps/app
-  screens/History/   pairing history list; a row links to screens/HistoryDetail (one device)
+  screens/History/   transfer history (loadTransfers); a row links to screens/TransferDetail (its files)
   components/        PairingPanel (UC-2: show / type the PIN, outcome), HistoryRow
   services/
     peer.ts          RTCPeerConnection implementation of the Peer contract

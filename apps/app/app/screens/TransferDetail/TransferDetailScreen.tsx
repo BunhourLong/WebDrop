@@ -1,6 +1,12 @@
 import { FlatList, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { formatBytes, type TransferEntry } from '@webdrop/client';
+import {
+  formatBytes,
+  historyText,
+  historyWho,
+  transferTotal,
+  type TransferEntry,
+} from '@webdrop/client';
 import _styles from '@styles';
 import PressableScale from 'components/PressableScale';
 
@@ -9,7 +15,7 @@ type Props = {
   onBack: () => void;
 };
 
-/** The files of one completed transfer: name, type and size. */
+/** Like web's: who with, how it ended, each file's size, then the total. */
 export default function TransferDetailScreen({ transfer, onBack }: Props) {
   const { files } = transfer;
   return (
@@ -22,13 +28,11 @@ export default function TransferDetailScreen({ transfer, onBack }: Props) {
         >
           <Text style={_styles.headerBack}>Back</Text>
         </PressableScale>
-        <Text style={_styles.h1}>
-          {transfer.direction === 'sent'
-            ? `Sent to ${transfer.label}`
-            : `Received from ${transfer.label}`}
-        </Text>
+        <Text style={_styles.h1}>{historyWho(transfer)}</Text>
         <Text style={_styles.textMeta}>
-          {new Date(transfer.at).toLocaleString()}
+          {`${historyText(transfer)} · ${new Date(
+            transfer.at,
+          ).toLocaleString()}`}
         </Text>
       </View>
       <View style={_styles.sectionLabel}>
@@ -38,23 +42,26 @@ export default function TransferDetailScreen({ transfer, onBack }: Props) {
       <FlatList
         data={files}
         keyExtractor={(_, i) => String(i)}
-        renderItem={({ item, index }) => (
-          <View
-            style={[
-              _styles.listRow,
-              index === files.length - 1 && _styles.listRowLast,
-            ]}
-          >
+        renderItem={({ item }) => (
+          <View style={_styles.listRow}>
             <View style={_styles.listRowBody}>
               <Text style={_styles.textName}>{item.name}</Text>
-              <Text style={_styles.textMeta}>
-                {`${item.mimeType || 'Unknown type'} · ${formatBytes(
-                  item.sizeBytes,
-                )}`}
-              </Text>
             </View>
+            <Text style={_styles.historyTime}>
+              {formatBytes(item.sizeBytes)}
+            </Text>
           </View>
         )}
+        ListFooterComponent={
+          <View style={[_styles.listRow, _styles.listRowLast]}>
+            <View style={_styles.listRowBody}>
+              <Text style={_styles.textName}>{transferTotal(transfer)}</Text>
+            </View>
+            <Text style={[_styles.textName, _styles.listRowTrailing]}>
+              {formatBytes(transfer.totalBytes)}
+            </Text>
+          </View>
+        }
       />
     </SafeAreaView>
   );

@@ -23,6 +23,7 @@ const received: TransferEntry = {
   id: 't2',
   label: 'iPad',
   direction: 'received',
+  outcome: 'declined',
   totalBytes: 5120,
   files: [file, { ...file, sizeBytes: 3072 }],
 };
@@ -33,24 +34,24 @@ afterEach(() => act(() => tree.unmount()));
 
 const texts = () => tree.root.findAllByType(Text).map(t => t.props.children);
 
-test('lists finished transfers and opens a tapped one', async () => {
+test('lists every transfer like web and opens a tapped one', async () => {
   const onOpen = jest.fn();
   await act(() => {
     tree = ReactTestRenderer.create(
       <HistoryScreen transfers={[]} onOpen={onOpen} />,
     );
   });
-  expect(texts()).toContain('No files sent or received yet.');
+  expect(texts()).toContain('No transfers yet.');
 
   await act(() =>
     tree.update(<HistoryScreen transfers={[sent, received]} onOpen={onOpen} />),
   );
   expect(texts()).toEqual(
     expect.arrayContaining([
-      'a.jpg',
-      'Sent to Pixel · 2.0 KB',
-      '2 files',
-      'Received from iPad · 5.0 KB',
+      'To Pixel',
+      'Sent a.jpg',
+      'From iPad',
+      'Declined 2 files',
     ]),
   );
   await act(() => tree.root.findAllByType(PressableScale)[1].props.onPress());

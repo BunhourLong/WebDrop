@@ -1,33 +1,30 @@
-import type { HistoryEntry } from '@webdrop/client';
-import HistoryRow from '../../components/HistoryRow';
+import type { TransferEntry } from '@webdrop/client';
+import HistoryRow, { historyHref } from '../../components/HistoryRow';
 
-/** Every pairing attempt and transfer, newest first; a row opens its device. */
+/** Every transfer, newest first; a row opens its files. */
 export default function HistoryScreen({
   history,
 }: {
-  history: HistoryEntry[];
+  history: TransferEntry[];
 }) {
   return (
     <main className="screen">
       <h1 className="title">History</h1>
-      <section aria-labelledby="pairings">
+      <section aria-labelledby="transfers">
         <div className="section-label">
-          <h2 id="pairings">Pairings and transfers</h2>
+          <h2 id="transfers">Transfers</h2>
           <span>{history.length}</span>
         </div>
         {history.length ? (
           <ul className="list">
             {history.map((entry, i) => (
               <li key={i}>
-                <HistoryRow
-                  entry={entry}
-                  href={`#/history/${entry.deviceUuid}`}
-                />
+                <HistoryRow entry={entry} href={historyHref(entry)} />
               </li>
             ))}
           </ul>
         ) : (
-          <p className="hint">No pairings or transfers yet.</p>
+          <p className="hint">No transfers yet.</p>
         )}
       </section>
     </main>
