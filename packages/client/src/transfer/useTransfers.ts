@@ -66,9 +66,9 @@ export function historyOutcome(outcome: TransferOutcome): Outcome {
   return 'failed';
 }
 
-const ENDED = new Set(['waiting', 'offered', 'sending', 'receiving']);
+const ACTIVE = new Set(['waiting', 'offered', 'sending', 'receiving']);
 /** True once a transfer has an outcome. */
-export const isEnded = (t: TransferView) => !ENDED.has(t.status);
+export const isEnded = (t: TransferView) => !ACTIVE.has(t.status);
 
 /** `bytes` as B / KB / MB / GB, for transfer sizes and speeds. */
 export function formatBytes(bytes: number): string {
