@@ -5,6 +5,7 @@ import {
   EVENTS,
   cancelPairingPayloadSchema,
   createPinPayloadSchema,
+  forgetPairingPayloadSchema,
   redeemPinPayloadSchema,
 } from '@shared/events';
 import type { PairingFailedPayload, PeerId } from '@shared/events';
@@ -92,6 +93,24 @@ export function registerPairingHandlers(io: AppServer, socket: AppSocket): void 
     } catch (error) {
       logger.error({ err: error }, 'pairing:cancel failed');
       ack(fail('INTERNAL', 'Could not cancel pairing'));
+    }
+  });
+
+  socket.on(EVENTS.pairing.forget, (payload, ack) => {
+    const input = parsePayload(forgetPairingPayloadSchema, payload, ack);
+    if (!input) return;
+
+    try {
+      // Only a device in our room: no messages to strangers.
+      pairingService.sharedRoom(me, input.peer);
+      io.to(input.peer).emit(EVENTS.pairing.forgotten, { peer: me });
+      ack(ok(null));
+    } catch (error) {
+      if (error instanceof roomService.RoomError) {
+        return ack(fail(error.code, error.message));
+      }
+      logger.error({ err: error }, 'pairing:forget failed');
+      ack(fail('INTERNAL', 'Could not forget pairing'));
     }
   });
 }

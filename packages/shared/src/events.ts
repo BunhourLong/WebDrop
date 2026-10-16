@@ -171,6 +171,14 @@ export const cancelPairingPayloadSchema = z.object({
   peer: peerIdSchema,
 });
 
+/**
+ * UC-9: this device removed `peer` from its trusted devices, so `peer`
+ * should too (it gets `pairing:forgotten` with the same shape, from us).
+ */
+export const forgetPairingPayloadSchema = z.object({
+  peer: peerIdSchema,
+});
+
 /** Relayed verbatim to `to`; the server never inspects the SDP. */
 export const offerPayloadSchema = z.object({
   roomId: roomIdSchema,
@@ -197,6 +205,7 @@ export type RenamePayload = z.infer<typeof renamePayloadSchema>;
 export type CreatePinPayload = z.infer<typeof createPinPayloadSchema>;
 export type RedeemPinPayload = z.infer<typeof redeemPinPayloadSchema>;
 export type CancelPairingPayload = z.infer<typeof cancelPairingPayloadSchema>;
+export type ForgetPairingPayload = z.infer<typeof forgetPairingPayloadSchema>;
 export type OfferPayload = z.infer<typeof offerPayloadSchema>;
 export type AnswerPayload = z.infer<typeof answerPayloadSchema>;
 export type IcePayload = z.infer<typeof icePayloadSchema>;
@@ -278,6 +287,8 @@ export const EVENTS = {
     request: 'pairing:request',
     paired: 'pairing:paired',
     failed: 'pairing:failed',
+    forget: 'pairing:forget',
+    forgotten: 'pairing:forgotten',
   },
   signal: {
     offer: 'signal:offer',
@@ -299,6 +310,7 @@ export interface ClientToServerEvents {
   'pairing:create-pin': (payload: CreatePinPayload, ack: AckFn<PinIssuedPayload>) => void;
   'pairing:redeem-pin': (payload: RedeemPinPayload, ack: AckFn<null>) => void;
   'pairing:cancel': (payload: CancelPairingPayload, ack: AckFn<null>) => void;
+  'pairing:forget': (payload: ForgetPairingPayload, ack: AckFn<null>) => void;
 
   'signal:offer': (payload: OfferPayload, ack: AckFn<null>) => void;
   'signal:answer': (payload: AnswerPayload, ack: AckFn<null>) => void;
@@ -312,6 +324,8 @@ export interface ServerToClientEvents {
   'pairing:request': (payload: PairingRequestPayload) => void;
   'pairing:paired': (payload: PairedPayload) => void;
   'pairing:failed': (payload: PairingFailedPayload) => void;
+  /** `peer` no longer trusts this device: drop it too. */
+  'pairing:forgotten': (payload: ForgetPairingPayload) => void;
 
   'signal:offer': (payload: IncomingOfferPayload) => void;
   'signal:answer': (payload: IncomingAnswerPayload) => void;

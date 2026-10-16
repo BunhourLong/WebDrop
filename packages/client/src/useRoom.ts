@@ -84,10 +84,39 @@ export function useRoom(
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
 
-  // A pairing or removal made elsewhere (Settings, a cloud merge) shows here.
+  // The room as last pushed, and the devices in it told we don't trust them
+  // (by socket id: a device that reconnects is told again).
+  const peersRef = useRef<Peer[]>([]);
+  const toldRef = useRef(new Set<PeerId>());
+
+  /**
+   * UC-9: tells each device in the room we don't trust, once, so one that
+   * still trusts us (removed here, in Settings, or while it was away) drops
+   * us too and stops offering a send.
+   */
+  // ponytail: strangers in the room are told too (one message each per
+  // socket); keep a list of removed devices if a busy room makes that noisy.
+  const tellUntrusted = useCallback(() => {
+    const trusted = loadTrusted(storage);
+    for (const p of peersRef.current) {
+      if (p.deviceUuid === device.deviceUuid) continue;
+      if (isTrusted(trusted, p.deviceUuid)) toldRef.current.delete(p.id);
+      else if (!toldRef.current.has(p.id)) {
+        toldRef.current.add(p.id);
+        clientRef.current?.forgetPairing({ peer: p.id }).catch(() => {});
+      }
+    }
+  }, [storage, device]);
+
+  // A pairing or removal made here or elsewhere (Settings, a cloud merge)
+  // shows here, and a removed device that's online is told.
   useEffect(
-    () => onTrustedChange(() => setTrusted(loadTrusted(storage))),
-    [storage],
+    () =>
+      onTrustedChange(() => {
+        setTrusted(loadTrusted(storage));
+        tellUntrusted();
+      }),
+    [storage, tellUntrusted],
   );
 
   useEffect(() => {
@@ -99,6 +128,8 @@ export function useRoom(
     // Read the id on every push: a reconnect is a new socket, so a new id.
     client.socket.on('room:peers', state => {
       for (const p of state.peers) seenRef.current.set(p.id, p);
+      peersRef.current = state.peers;
+      tellUntrusted();
       setPeers(state.peers);
       setSelfId(client.socket.id);
       setError(undefined);
@@ -119,6 +150,14 @@ export function useRoom(
       setTrusted(next);
       hooksRef.current?.onTrusted?.(paired.deviceUuid, next[paired.deviceUuid]);
     });
+    client.socket.on('pairing:forgotten', ({ peer }) => {
+      const gone = seenRef.current.get(peer);
+      if (!gone || !isTrusted(loadTrusted(storage), gone.deviceUuid)) return;
+      // It already dropped us: don't tell it back.
+      toldRef.current.add(peer);
+      setTrusted(removeTrusted(storage, gone.deviceUuid));
+      hooksRef.current?.onForgotten?.(gone.deviceUuid);
+    });
     // Only ends the pairing it is about, and never undoes a match.
     client.socket.on('pairing:failed', ({ peer, reason }) =>
       setPairing(p =>
@@ -138,7 +177,7 @@ export function useRoom(
       setLink(undefined);
       client.disconnect();
     };
-  }, [url, device, storage]);
+  }, [url, device, storage, tellUntrusted]);
 
   // Logs a pairing once, when it ends: an open step (showing / entering)
   // becomes a result, or is closed here (cancel / decline). One replaced by a

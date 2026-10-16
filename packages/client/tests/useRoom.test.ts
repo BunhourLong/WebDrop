@@ -53,6 +53,7 @@ function fakeClient() {
     createPin: vi.fn(),
     redeemPin: vi.fn(),
     cancelPairing: vi.fn().mockResolvedValue(undefined),
+    forgetPairing: vi.fn().mockResolvedValue(undefined),
     disconnect: vi.fn(),
     emit,
     push: (peers: Peer[]) => emit('room:peers', { roomKey: 'k', peers }),
@@ -458,4 +459,55 @@ test('a removal made on another screen (Settings) shows on Home', () => {
 
   act(() => void removeTrusted(storage, other.deviceUuid));
   expect(result.current.trusted).toEqual({});
+});
+
+test('a removal, here or on another screen, tells that device if online', () => {
+  const client = fakeClient();
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+  client.push([peer, other]);
+  client.emit('pairing:paired', { peer: 'b' });
+  client.forgetPairing.mockClear();
+
+  act(() => result.current.forget(other.deviceUuid));
+  expect(client.forgetPairing).toHaveBeenCalledExactlyOnceWith({ peer: 'b' });
+
+  // Offline (not in the room): nobody to tell.
+  client.emit('pairing:paired', { peer: 'b' });
+  client.push([peer]);
+  client.forgetPairing.mockClear();
+  act(() => void removeTrusted(storage, other.deviceUuid));
+  expect(client.forgetPairing).not.toHaveBeenCalled();
+});
+
+test('forgotten by the other device: drops it here and in the cloud', () => {
+  const client = fakeClient();
+  const hooks = { onForgotten: vi.fn() };
+  const { result } = renderHook(() =>
+    useRoom('http://test', device, storage, hooks),
+  );
+  client.push([peer, other]);
+  client.emit('pairing:paired', { peer: 'b' });
+  client.forgetPairing.mockClear();
+
+  client.emit('pairing:forgotten', { peer: 'b' });
+  expect(result.current.trusted).toEqual({});
+  expect(hooks.onForgotten).toHaveBeenCalledWith(other.deviceUuid);
+  // It already knows: no echo back.
+  expect(client.forgetPairing).not.toHaveBeenCalled();
+});
+
+test('a device in the room we do not trust is told once, so it drops us', () => {
+  // Removed while it was away (web Settings is outside the room).
+  const client = fakeClient();
+  renderHook(() => useRoom('http://test', device, storage));
+  client.push([peer, other]);
+  expect(client.forgetPairing).toHaveBeenCalledExactlyOnceWith({ peer: 'b' });
+
+  client.push([peer, other]);
+  expect(client.forgetPairing).toHaveBeenCalledTimes(1);
+
+  // Back with a new socket: told again.
+  client.push([peer, { ...other, id: 'b2' }]);
+  expect(client.forgetPairing).toHaveBeenLastCalledWith({ peer: 'b2' });
+  expect(client.forgetPairing).toHaveBeenCalledTimes(2);
 });
