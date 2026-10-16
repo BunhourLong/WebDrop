@@ -394,6 +394,7 @@ const _styles = StyleSheet.create({
   listRowPressed: { backgroundColor: colors.paper2 },
   listRowBody: { flex: 1, minWidth: 0 },
   listRowTrailing: { marginLeft: 'auto', flexShrink: 0 },
+  rowActions: { flexDirection: 'row', gap: 14 },
   fileRow: {
     flexDirection: 'row',
     alignItems: 'center',

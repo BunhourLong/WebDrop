@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IceCandidate, SessionDescription } from '@webdrop/shared';
+import { MAX_FILES_PER_OFFER } from '@webdrop/shared/firestore';
 import type { CreatePeer, Peer, PeerOptions } from '../peer';
 import type { SignallingClient } from '../signaling.client';
 import {
@@ -153,6 +154,21 @@ describe('sendFiles / onIncomingTransfer', () => {
     expect(net.peers.every(p => p.closed)).toBe(true);
     expect(net.ice).toEqual({ added: 2, rejected: 0 });
     expect(listening()).toBe(1); // only B's onIncomingTransfer
+  });
+
+  it('many files go in one offer, up to MAX_FILES_PER_OFFER', () => {
+    const { A } = relay();
+    const deps = { roomId: 'r', createPeer: network().createPeer, client: A };
+    const files = (n: number) => Array.from({ length: n }, () => file(1));
+
+    expect(() =>
+      sendFiles(deps, 'B', files(MAX_FILES_PER_OFFER + 1), { onEnd() {} }),
+    ).toThrow(`Send at most ${MAX_FILES_PER_OFFER} files`);
+    const { offer, cancel } = sendFiles(deps, 'B', files(MAX_FILES_PER_OFFER), {
+      onEnd() {},
+    });
+    expect(offer.files).toHaveLength(MAX_FILES_PER_OFFER);
+    cancel();
   });
 
   it('decline → the sender ends declined and no peer is made', async () => {

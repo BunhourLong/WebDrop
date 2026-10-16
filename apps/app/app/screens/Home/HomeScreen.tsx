@@ -1,11 +1,23 @@
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { Pairing, TrustedPeers } from '@webdrop/client';
+import type { Pairing, TransferView, TrustedPeers } from '@webdrop/client';
 import type { Peer, PeerId, Pin } from '@shared/events';
 import _styles from '@styles';
 import PairingSheet from 'components/PairingSheet';
 import PressableScale from 'components/PressableScale';
+import TransferList from 'components/TransferList';
+
+/** File transfer (CO-4..9): trusted peers get "send"; offers and progress list. */
+export type TransferControls = {
+  list: TransferView[];
+  /** Opens the file picker; the picked files are offered to `peer`. */
+  onPick: (peer: PeerId) => void;
+  onAccept: (id: string) => void;
+  onDecline: (id: string) => void;
+  onCancel: (id: string) => void;
+  onDismiss: (id: string) => void;
+};
 
 type Props = {
   peers: Peer[];
@@ -17,6 +29,7 @@ type Props = {
   onPair: (peer: PeerId) => void;
   onRedeemPin: (from: PeerId, pin: Pin) => void;
   onClosePairing: (peer: PeerId) => void;
+  transfer?: TransferControls;
 };
 
 export default function HomeScreen({
@@ -29,6 +42,7 @@ export default function HomeScreen({
   onPair,
   onRedeemPin,
   onClosePairing,
+  transfer,
 }: Props) {
   // The label being typed for your own row; undefined when not editing.
   const [draft, setDraft] = useState<string>();
@@ -102,10 +116,31 @@ export default function HomeScreen({
               >
                 <Text style={_styles.textLink}>pair</Text>
               </PressableScale>
+            ) : transfer && trusted[peer.deviceUuid] ? (
+              // A trusted peer skips the PIN: pick files, they're offered.
+              <PressableScale
+                style={_styles.listRowTrailing}
+                onPress={() => transfer.onPick(peer.id)}
+                haptic="impactLight"
+                accessibilityRole="button"
+                accessibilityLabel={`Send files to ${peer.label}`}
+              >
+                <Text style={_styles.textLink}>send</Text>
+              </PressableScale>
             ) : null}
           </View>
         );
       })}
+      {transfer ? (
+        <TransferList
+          transfers={transfer.list}
+          labelOf={id => peers.find(p => p.id === id)?.label ?? 'Other device'}
+          onAccept={transfer.onAccept}
+          onDecline={transfer.onDecline}
+          onCancel={transfer.onCancel}
+          onDismiss={transfer.onDismiss}
+        />
+      ) : null}
       {error ? (
         <Text style={[_styles.textHint, _styles.textAccent]}>{error}</Text>
       ) : null}

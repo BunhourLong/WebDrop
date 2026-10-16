@@ -70,6 +70,14 @@ const ENDED = new Set(['waiting', 'offered', 'sending', 'receiving']);
 /** True once a transfer has an outcome. */
 export const isEnded = (t: TransferView) => !ENDED.has(t.status);
 
+/** `bytes` as B / KB / MB / GB, for transfer sizes and speeds. */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
 /**
  * Sends and receives files over `link` (from `useRoom`), keeping a list for
  * the screen. Incoming offers wait in the list until accepted or declined.

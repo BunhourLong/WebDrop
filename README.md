@@ -87,14 +87,16 @@ app/                 source
   boot/              bootstrap / providers      -> @boot/*
   customs/           font + text customisation  -> @customs/*
   environments/      env constants              -> @environments/*
-  navigation/        root native stack: bottom tabs (BubbleTabBar) + pushed screens (HistoryDetail)
+  navigation/        root native stack: bottom tabs (BubbleTabBar) + pushed screens (TransferDetail)
   screens/<Name>/    <Name>Container.tsx (params, data, effects) renders <Name>Screen.tsx (props only)
-  screens/History/   pairing history tab; a row pushes screens/HistoryDetail (one device)
-  components/        BubbleTabBar, PairingSheet (UC-2 bottom sheet), PressableScale (press scale + haptic), HistoryRow
+  screens/History/   finished transfers tab (paired devices are in Settings); a row pushes
+                     screens/TransferDetail (its files: name, type, size)
+  components/        BubbleTabBar, PairingSheet (UC-2 bottom sheet), PressableScale (press scale + haptic), TransferList (offers + progress)
   store/  hooks/  lib/  types/  constants/
   services/
     webrtc/peer.ts   react-native-webrtc implementation of the Peer contract
     storage/         MMKV implementation of the Storage contract
+    files/save.ts    received files (react-native-fs): Android Download/WebDrop, iOS Files › On My iPhone › WebDrop
     firebase/        Firestore client (@react-native-firebase)
 assets/fonts/        Newsreader + Instrument Sans (APK assets, Xcode folder ref)
 assets/images/                                  -> @images
@@ -150,8 +152,8 @@ src/
                         (native gets crypto.getRandomValues from
                         react-native-get-random-values, imported first in index.js)
   trusted.ts            `webdrop.trusted` read/write over the Storage contract
-  history.ts            `webdrop.history`: pairing outcomes, logged by useRoom
-                        (TODO: file transfers once transfer lands, GOAL 3.2)
+  history.ts            `webdrop.history`: pairing outcomes (useRoom) and ended
+                        transfers (useTransfers, uploaded to users/{uid}/transfers)
   peer.ts               Peer contract (each app implements it)
   storage.ts            Storage contract (each app implements it)
   transfer/             framing (chunker), the send/receive engine with

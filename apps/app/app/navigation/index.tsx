@@ -1,6 +1,6 @@
 /**
  * Root navigation: a stack whose first screen is the bottom tabs (bubble tab
- * bar); screens pushed on top, like a history device, cover the tab bar.
+ * bar); screens pushed on top, like a transfer's files, cover the tab bar.
  */
 import { NavigationContainer } from '@react-navigation/native';
 import {
@@ -11,13 +11,14 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@react-native-vector-icons/ionicons/static';
 import BubbleTabBar from 'components/BubbleTabBar';
 import HistoryContainer from 'screens/History/HistoryContainer';
-import HistoryDetailContainer from 'screens/HistoryDetail/HistoryDetailContainer';
 import HomeContainer from 'screens/Home/HomeContainer';
 import SettingsContainer from 'screens/Settings/SettingsContainer';
+import TransferDetailContainer from 'screens/TransferDetail/TransferDetailContainer';
+import type { TransferEntry } from '@webdrop/client';
 
 export type RootStack = {
   Tabs: undefined;
-  HistoryDetail: { deviceUuid: string };
+  TransferDetail: { transfer: TransferEntry };
 };
 
 const Stack = createNativeStackNavigator<RootStack>();
@@ -64,7 +65,10 @@ export default function Navigation() {
     <NavigationContainer>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Tabs" component={Tabs} />
-        <Stack.Screen name="HistoryDetail" component={HistoryDetailContainer} />
+        <Stack.Screen
+          name="TransferDetail"
+          component={TransferDetailContainer}
+        />
       </Stack.Navigator>
     </NavigationContainer>
   );

@@ -1,5 +1,6 @@
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Text, TextInput } from 'react-native';
+import type { TransferView } from '@webdrop/client';
 import type { Peer } from '@shared/events';
 import HomeScreen from './HomeScreen';
 
@@ -107,4 +108,69 @@ test('shows why a pairing ended', async () => {
     pairing: { step: 'failed', peer: 'other', reason: 'cancelled' },
   });
   expect(texts(tree)).toContain('Laptop cancelled.');
+});
+
+const transfer = (list: TransferView[] = []) => ({
+  list,
+  onPick: jest.fn(),
+  onAccept: jest.fn(),
+  onDecline: jest.fn(),
+  onCancel: jest.fn(),
+  onDismiss: jest.fn(),
+});
+
+test('a trusted row sends files instead of pairing', async () => {
+  const controls = transfer();
+  const { tree } = await renderHome({
+    trusted: {
+      '': { label: 'Laptop', platform: 'macos', pairedAt: 0, lastUsedAt: 0 },
+    },
+    transfer: controls,
+  });
+  expect(texts(tree)).not.toContain('pair');
+  await press(tree, 'send');
+  expect(controls.onPick).toHaveBeenCalledWith('other');
+});
+
+test('an incoming offer is accepted or declined; progress shows', async () => {
+  const offer: TransferView = {
+    id: 'o1',
+    peer: 'other',
+    direction: 'in',
+    files: [{ fileId: 'f1', name: 'cat.jpg', mime: 'image/jpeg', size: 2048 }],
+    totalBytes: 2048,
+    status: 'offered',
+    percent: 0,
+    speed: 0,
+  };
+  const controls = transfer([offer]);
+  const { tree } = await renderHome({ transfer: controls });
+  expect(texts(tree)).toEqual(
+    expect.arrayContaining([
+      'From Laptop',
+      'cat.jpg · 2.0 KB · Laptop wants to send this',
+    ]),
+  );
+  await press(tree, 'accept');
+  expect(controls.onAccept).toHaveBeenCalledWith('o1');
+  await press(tree, 'decline');
+  expect(controls.onDecline).toHaveBeenCalledWith('o1');
+
+  await act(() =>
+    tree.update(
+      <HomeScreen
+        peers={peers}
+        selfId="me"
+        trusted={{}}
+        onRename={jest.fn()}
+        onPair={jest.fn()}
+        onRedeemPin={jest.fn()}
+        onClosePairing={jest.fn()}
+        transfer={transfer([
+          { ...offer, status: 'receiving', percent: 42.7, speed: 1024 },
+        ])}
+      />,
+    ),
+  );
+  expect(texts(tree)).toContain('cat.jpg · 2.0 KB · 42% · 1.0 KB/s');
 });
