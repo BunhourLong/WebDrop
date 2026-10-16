@@ -5,6 +5,7 @@ import type { RoomHooks } from '../cloud';
 import { addHistory, type TransferEntry } from '../history';
 import type { CreatePeer } from '../peer';
 import type { Storage } from '../storage';
+import { isTrusted, loadTrusted } from '../trusted';
 import type { RoomLink } from '../useRoom';
 import {
   onIncomingTransfer,
@@ -39,7 +40,10 @@ export type TransferOptions = {
   onFile(file: OfferedFile, data: ArrayBuffer, from: PeerId): void;
   /** A transfer with `peer` finished `done`, either way. */
   onDone?(peer: PeerId): void;
-  /** Where each finished transfer is logged (`webdrop.history`). */
+  /**
+   * Where each finished transfer is logged (`webdrop.history`). Given, an
+   * offer from a device not in its trusted peers is refused.
+   */
   storage?: Storage;
   /** Hears each logged transfer, e.g. `cloud.roomHooks` to upload it. */
   hooks?: RoomHooks;
@@ -176,6 +180,18 @@ export function useTransfers(
     };
     return onIncomingTransfer(deps, transfer => {
       const { offer, from } = transfer;
+      const { storage, peerOf } = optionsRef.current;
+      const sender = peerOf?.(from);
+      // UC-9: we removed it (maybe while it was offline). It still thinks we
+      // trust it, so tell it to drop us too; its next send needs a PIN.
+      if (
+        storage &&
+        !(sender && isTrusted(loadTrusted(storage), sender.deviceUuid))
+      ) {
+        transfer.decline();
+        link.client.forgetPairing({ peer: from }).catch(() => {});
+        return;
+      }
       incoming.current.set(offer.offerId, transfer);
       begin(offer.offerId, from, {
         direction: 'received',

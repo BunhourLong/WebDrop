@@ -5,6 +5,7 @@ import type { Peer, TransferOffer } from '@webdrop/shared';
 import type { RoomHooks } from '../src/cloud';
 import { loadHistory } from '../src/history';
 import type { Storage } from '../src/storage';
+import { trustPeer } from '../src/trusted';
 import {
   onIncomingTransfer,
   sendFiles,
@@ -53,7 +54,11 @@ const pixel: Peer = {
   clientKind: 'Android app',
   joinedAt: 0,
 };
-const link = { client: {}, roomId: 'room' } as unknown as RoomLink;
+const forgetPairing = vi.fn().mockResolvedValue(undefined);
+const link = {
+  client: { forgetPairing },
+  roomId: 'room',
+} as unknown as RoomLink;
 const HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
 
 let storage: Storage;
@@ -61,6 +66,7 @@ let hooks: { onHistory: Mock<NonNullable<RoomHooks['onHistory']>> };
 beforeEach(() => {
   vi.mocked(sendFiles).mockReset();
   vi.mocked(onIncomingTransfer).mockReset();
+  forgetPairing.mockClear();
   storage = memoryStorage();
   hooks = { onHistory: vi.fn() };
 });
@@ -111,7 +117,8 @@ test('a completed send is logged with its file hashes, then reported', () => {
   expect(hooks.onHistory).toHaveBeenCalledExactlyOnceWith(entry);
 });
 
-function offerIn() {
+function offerIn(trusted = true) {
+  if (trusted) trustPeer(storage, pixel);
   let handler!: (t: IncomingTransfer) => void;
   vi.mocked(onIncomingTransfer).mockImplementation((_d, h) => {
     handler = h;
@@ -127,6 +134,15 @@ function offerIn() {
   act(() => handler(transfer));
   return { ...r, transfer };
 }
+
+test('an offer from a device we no longer trust is refused and it is told', () => {
+  const { result, transfer } = offerIn(false);
+
+  expect(transfer.decline).toHaveBeenCalled();
+  expect(forgetPairing).toHaveBeenCalledWith({ peer: pixel.id });
+  expect(result.current.transfers).toEqual([]);
+  expect(loadHistory(storage)).toEqual([]);
+});
 
 test('a declined offer is logged once as received / declined, no hashes', () => {
   const { result, transfer } = offerIn();
