@@ -12,8 +12,9 @@ const onHashChange = (notify: () => void) => {
 
 // ponytail: hash routes (`#/`, `#/history`, `#/history/<deviceUuid>`,
 // `#/history/transfer/<id>`, `#/settings`), no router dependency; add
-// react-router if routes outgrow this split. Each page mounts on its own, so
-// Home leaves the room while another page is open.
+// react-router if routes outgrow this split. Home stays mounted (hidden) under
+// the other pages, like the native tabs, so the room stays joined: a trusted
+// device removed on either side is synced while Settings is open.
 export default function App() {
   const hash = useSyncExternalStore(onHashChange, () => window.location.hash);
   const [, page, deviceUuid, transferId] = hash.split('/');
@@ -32,9 +33,10 @@ export default function App() {
           {link('settings', '#/settings', 'Settings')}
         </nav>
       </header>
-      {current === 'home' ? (
+      <div hidden={current !== 'home'}>
         <HomeContainer />
-      ) : current === 'settings' ? (
+      </div>
+      {current === 'home' ? null : current === 'settings' ? (
         <SettingsContainer />
       ) : deviceUuid === 'transfer' && transferId ? (
         // Keyed: another transfer is a new page, read fresh.
