@@ -17,7 +17,7 @@ const entry: HistoryEntry = {
 
 test('an empty history says so', () => {
   render(<HistoryScreen history={[]} />);
-  expect(screen.getByText('No pairings yet.')).toBeTruthy();
+  expect(screen.getByText('No pairings or transfers yet.')).toBeTruthy();
 });
 
 test('each row links to its device', () => {

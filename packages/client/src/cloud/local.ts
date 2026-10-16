@@ -6,11 +6,10 @@ import {
   deviceIdentitySchema,
   trustedPairSchema,
   type DeviceIdentity,
-  type PairingRecord,
   type TrustedPair,
 } from '@webdrop/shared/firestore';
 import { DEVICE_KEY } from '../device';
-import { HISTORY_KEY, mergeHistory } from '../history';
+import { HISTORY_KEY } from '../history';
 import { readJson, type Storage } from '../storage';
 import { clearTrusted, loadTrusted, mergeTrusted } from '../trusted';
 
@@ -63,14 +62,12 @@ export function clearGuestData(storage: Storage): void {
 }
 
 /**
- * Local storage as a cache of the cloud: merges this device's cloud pairs
- * and pairing history in (newest `lastUsedAt` wins, history by id).
+ * Local storage as a cache of the cloud: merges this device's cloud pairs in
+ * (newest `lastUsedAt` wins). Pairing attempts are local only.
  */
 export function mergeCloudIntoLocal(
   storage: Storage,
-  deviceUuid: string,
   pairs: TrustedPair[],
-  pairings: PairingRecord[],
 ): void {
   mergeTrusted(
     storage,
@@ -85,20 +82,5 @@ export function mergeCloudIntoLocal(
         },
       ]),
     ),
-  );
-  mergeHistory(
-    storage,
-    pairings
-      .filter(p => p.deviceUuid === deviceUuid)
-      .map(p => ({
-        kind: 'pairing',
-        id: p.id,
-        at: p.at,
-        deviceUuid: p.peerUuid,
-        label: p.peerLabel,
-        platform: p.peerPlatform,
-        role: p.role,
-        outcome: p.outcome,
-      })),
   );
 }

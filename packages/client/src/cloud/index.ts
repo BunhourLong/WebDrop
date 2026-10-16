@@ -3,20 +3,21 @@
  *   apps/web/src/services/firebase, apps/app/app/services/firebase.
  *
  * Every device has a session: `session.start()` signs in anonymously when
- * there is none (Oct 15), so pairs, pairings and renames reach the cloud
- * with no account. Local storage stays the screens' source and is a cache:
+ * there is none (Oct 15), so paired devices, renames and transfers reach the
+ * cloud with no account. Local storage stays the screens' source and is a cache:
  * writes go local first, and `start()` pulls this device's cloud data in.
  *
- * INTEGRATION NOTE (HistoryLogger, not built yet): when transfer history
- * lands (GOAL 3.2), `HistoryLogger.record(record)` should save the record
- * locally, then call `cloud.gateway.uploadTransfer(record)` without awaiting
- * it, and `cloud.gateway.onSynced(record.id, ...)` to flip its `synced` flag.
+ * Transfer history (GOAL 3.2): `useTransfers` saves each finished transfer
+ * to local history, then `roomHooks.onHistory` uploads it, not awaited, to
+ * `users/{uid}/transfers/{offerId}`. A successful pairing is the device's
+ * `pairings/{peerUuid}` doc (onTrusted); removing that device deletes it
+ * (onForgotten). Failed pairing attempts are never uploaded.
  */
 import {
-  pairingRecordSchema,
   trustedPairSchema,
+  type HistoryRecord,
 } from '@webdrop/shared/firestore';
-import type { HistoryEntry } from '../history';
+import type { HistoryEntry, TransferEntry } from '../history';
 import type { Storage } from '../storage';
 import type { TrustedPeer } from '../trusted';
 import { createCloudGateway, type CloudGateway } from './cloudGateway';
@@ -38,13 +39,13 @@ export * from './sessionManager';
 
 /** What `useRoom` reports, so the cloud can follow SP2's TrustStore and renames. */
 export type RoomHooks = {
-  /** `peer` was paired and saved as trusted under `peerUuid`. */
+  /** `peer` was paired (or used) and saved as trusted under `peerUuid`. */
   onTrusted?(peerUuid: string, peer: TrustedPeer): void;
   /** `peerUuid` was removed from the trusted peers (UC-9). */
   onForgotten?(peerUuid: string): void;
   /** This device's new label was saved. */
   onRenamed?(label: string): void;
-  /** A pairing ended and was saved to the local history. */
+  /** A pairing or transfer ended and was saved to the local history. */
   onHistory?(entry: HistoryEntry): void;
 };
 
@@ -90,10 +91,10 @@ export function createCloud({
     localDevice,
     localPairs: () => localTrustedPairs(storage),
     clearGuestData: () => clearGuestData(storage),
-    saveToLocal: (pairs, pairings) => {
+    saveToLocal: pairs => {
       const device = localDevice();
       if (device) {
-        mergeCloudIntoLocal(storage, device.deviceUuid, pairs, pairings);
+        mergeCloudIntoLocal(storage, pairs);
       }
     },
     isOnline,
@@ -130,21 +131,15 @@ export function createCloud({
         .catch(err => log('upsertDevice failed', err));
     },
     onHistory(entry) {
+      // A pairing attempt stays in local history: the cloud only gets the
+      // successful ones, as the device's `pairings/{peerUuid}` (onTrusted).
+      if (entry.kind !== 'transfer') return;
       const device = localDevice();
-      const record = pairingRecordSchema.safeParse({
-        id: entry.id,
-        deviceUuid: device?.deviceUuid,
-        peerUuid: entry.deviceUuid,
-        peerLabel: entry.label.trim(),
-        peerPlatform: entry.platform,
-        role: entry.role,
-        outcome: entry.outcome,
-        at: entry.at,
-      });
-      if (!record.success) return;
+      if (!device) return;
+      // Write-once, under its offer id (D10); the mapper validates it.
       gateway
-        .uploadPairing(record.data)
-        .catch(err => log('uploadPairing failed', err));
+        .uploadTransfer(transferRecord(entry, device.deviceUuid))
+        .catch(err => log('uploadTransfer failed', err));
     },
   };
   const selector = createDataSelector({
@@ -154,4 +149,26 @@ export function createCloud({
     log,
   });
   return { gateway, selector, session, roomHooks };
+}
+
+/** A local transfer entry as `users/{uid}/transfers/{id}` stores it. */
+function transferRecord(
+  entry: TransferEntry,
+  deviceUuid: string,
+): HistoryRecord {
+  return {
+    id: entry.id,
+    deviceUuid,
+    direction: entry.direction,
+    peerUuid: entry.deviceUuid,
+    peerLabel: entry.label.trim(),
+    outcome: entry.outcome,
+    fileCount: entry.files.length,
+    totalBytes: entry.totalBytes,
+    // No TURN relay yet: every transfer is peer to peer.
+    relayed: false,
+    startedAt: entry.startedAt,
+    finishedAt: entry.at,
+    files: entry.files,
+  };
 }

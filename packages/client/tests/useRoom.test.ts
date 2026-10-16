@@ -6,7 +6,7 @@ import {
   type Peer,
   type ServerToClientEvents,
 } from '@webdrop/shared';
-import { pairDoc, pairingDoc } from '@webdrop/shared/firestore';
+import { pairDoc } from '@webdrop/shared/firestore';
 import { createCloud } from '../src/cloud';
 import {
   createSignallingClient,
@@ -283,7 +283,11 @@ test('logs each pairing once, when it ends, even after the peer left', async () 
   const { result } = renderHook(() => useRoom('http://test', device, storage));
   client.push([peer, other]);
   const outcomes = () =>
-    loadHistory(storage).map(e => [e.label, e.role, e.outcome]);
+    loadHistory(storage).map(e => [
+      e.label,
+      e.kind === 'pairing' ? e.role : e.direction,
+      e.outcome,
+    ]);
 
   // Receiver: a wrong try isn't an end; declining is.
   client.emit('pairing:request', { from: 'b' });
@@ -335,7 +339,7 @@ test('tells the hooks about a new trusted peer and a saved rename', async () => 
   expect(hooks.onRenamed).toHaveBeenCalledTimes(1);
 });
 
-test('a finished pairing is saved locally and uploaded with the same id', async () => {
+test('a failed or declined pairing is saved locally but never uploaded', async () => {
   const client = fakeClient();
   const self = loadDevice(storage, device); // this install's own UUID
   const store = new FakeStore();
@@ -357,16 +361,15 @@ test('a finished pairing is saved locally and uploaded with the same id', async 
   act(() => result.current.closePairing('b'));
 
   const [entry] = loadHistory(storage);
+  expect(entry).toMatchObject({ kind: 'pairing', outcome: 'closed' });
   expect(entry.id).toMatch(/^[0-9a-f-]{36}$/);
-  await waitFor(() =>
-    expect(store.docs.get(pairingDoc('anon-1', entry.id!))).toMatchObject({
-      deviceUuid: self.deviceUuid,
-      peerUuid: other.deviceUuid,
-      peerLabel: 'Pixel',
-      peerPlatform: 'android',
-      role: 'receiver',
-      outcome: 'closed',
-    }),
+  // A declined attempt stays local; only a successful pairing is uploaded.
+  await new Promise(r => setTimeout(r, 0));
+  expect(
+    store.docs.has(pairDoc('anon-1', self.deviceUuid, other.deviceUuid)),
+  ).toBe(false);
+  expect([...store.docs.keys()].some(k => k.includes('/pairings/'))).toBe(
+    false,
   );
 });
 

@@ -261,3 +261,55 @@ describe('receiver', () => {
     expect(onProgress).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('onHashes (transfer history)', () => {
+  it('both sides report each file SHA-256 once the transfer is whole', async () => {
+    const offer = offerOf([3, 0]);
+    const files = [
+      { fileId: ids[0], data: Uint8Array.of(97, 98, 99).buffer }, // "abc"
+      { fileId: ids[1], data: new ArrayBuffer(0) },
+    ];
+    const heard = { sender: [] as string[], receiver: [] as string[] };
+    let sender: ReturnType<typeof createSender>;
+    const receiver = createReceiver(
+      {
+        bufferedAmount: 0,
+        send: b => sender.receive(b),
+        drained: async () => {},
+      },
+      offer,
+      {
+        onFile: () => {},
+        onHashes: h => (heard.receiver = h),
+        onEnd: () => {},
+      },
+    );
+    sender = createSender(
+      {
+        bufferedAmount: 0,
+        send: b => receiver.receive(b),
+        drained: async () => {},
+      },
+      files,
+      { onHashes: h => (heard.sender = h), onEnd: () => {} },
+    );
+    await sender.start();
+
+    const expected = [
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    ];
+    expect(heard).toEqual({ sender: expected, receiver: expected });
+  });
+
+  it('the receiver reports nothing when the check fails', () => {
+    const onHashes = vi.fn();
+    const r = createReceiver(recorder().channel, offerOf([10]), {
+      onFile: () => {},
+      onHashes,
+      onEnd: () => {},
+    });
+    r.receive(encodeFrame({ kind: 'done', sha256: ['00'] }));
+    expect(onHashes).not.toHaveBeenCalled();
+  });
+});

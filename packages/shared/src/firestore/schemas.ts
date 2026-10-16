@@ -17,8 +17,6 @@ import {
   MAX_FILES_PER_OFFER,
   MIME_MAX_LENGTH,
   OUTCOMES,
-  PAIRING_OUTCOMES,
-  PAIRING_ROLES,
   SHA256_REGEX,
   UUID_V4_REGEX,
 } from './constants';
@@ -70,7 +68,11 @@ export const deviceIdentitySchema = z.object({
   lastSeenAt: millisSchema,
 });
 
-/** `users/{uid}/devices/{deviceUuid}/trustedPairs/{peerUuid}` */
+/**
+ * `users/{uid}/devices/{deviceUuid}/pairings/{peerUuid}`: a device this one
+ * paired with. Written on a successful pairing only; removing the device
+ * deletes it.
+ */
 export const trustedPairSchema = z.object({
   peerUuid: uuidV4Schema,
   peerLabel: storedLabelSchema,
@@ -88,7 +90,11 @@ export const fileDescriptorSchema = z.object({
   sizeBytes: countSchema,
   /** Browsers give "" for unknown types. */
   mimeType: z.string().max(MIME_MAX_LENGTH),
-  sha256: sha256Schema,
+  /**
+   * Only for a completed transfer: the file as checked on arrival. A
+   * declined, cancelled or failed transfer never had a whole file to hash.
+   */
+  sha256: sha256Schema.optional(),
   fileId: z.string().optional(),
   compressed: z.boolean().optional(),
 });
@@ -134,19 +140,6 @@ export const historyRecordWriteSchema = (now = Date.now()) =>
     path: ['finishedAt'],
   });
 
-/** `users/{uid}/pairings/{id}`: one PIN pairing attempt, write-once. */
-export const pairingRecordSchema = z.object({
-  id: uuidV4Schema,
-  /** This device. */
-  deviceUuid: uuidV4Schema,
-  peerUuid: uuidV4Schema,
-  peerLabel: storedLabelSchema,
-  peerPlatform: platformSchema,
-  role: z.enum(PAIRING_ROLES),
-  outcome: z.enum(PAIRING_OUTCOMES),
-  at: millisSchema,
-});
-
 export type UserAccount = z.infer<typeof userAccountSchema>;
 export type DeviceIdentity = z.infer<typeof deviceIdentitySchema>;
 export type TrustedPair = z.infer<typeof trustedPairSchema>;
@@ -154,4 +147,3 @@ export type FileDescriptor = z.infer<typeof fileDescriptorSchema>;
 export type HistoryRecord = z.infer<typeof historyRecordSchema>;
 export type Direction = z.infer<typeof directionSchema>;
 export type Outcome = z.infer<typeof outcomeSchema>;
-export type PairingRecord = z.infer<typeof pairingRecordSchema>;

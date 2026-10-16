@@ -26,7 +26,7 @@ test('lists pairings and opens the device of a tapped row', async () => {
       <HistoryScreen history={[]} onOpen={onOpen} />,
     );
   });
-  expect(texts()).toContain('No pairings yet.');
+  expect(texts()).toContain('No pairings or transfers yet.');
 
   await act(() =>
     tree.update(<HistoryScreen history={[entry]} onOpen={onOpen} />),

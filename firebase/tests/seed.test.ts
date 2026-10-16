@@ -52,7 +52,7 @@ describe('seed-emulator', () => {
       authUsers: 2,
       users: 2,
       devices: 4,
-      trustedPairs: 6,
+      pairings: 6,
       transfers: 2 * TRANSFERS_PER_USER,
     });
 
@@ -67,7 +67,7 @@ describe('seed-emulator', () => {
       4,
     );
     assert.equal(
-      (await db.collectionGroup('trustedPairs').count().get()).data().count,
+      (await db.collectionGroup('pairings').count().get()).data().count,
       6,
     );
     assert.equal(

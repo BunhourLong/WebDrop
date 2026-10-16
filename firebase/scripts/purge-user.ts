@@ -23,7 +23,8 @@ import { adminServices, type AdminServices } from './admin';
 export type PurgeCounts = {
   user: number;
   devices: number;
-  trustedPairs: number;
+  /** Paired devices, under each device's `pairings`. */
+  pairings: number;
   transfers: number;
   authUser: number;
 };
@@ -61,10 +62,10 @@ export async function countUserData(
   authUser: boolean,
 ): Promise<PurgeCounts> {
   const devices = await db.collection(devicesCol(uid)).listDocuments();
-  let trustedPairs = 0;
+  let pairings = 0;
   for (const d of devices) {
-    trustedPairs += (
-      await d.collection(COLLECTIONS.trustedPairs).count().get()
+    pairings += (
+      await d.collection(COLLECTIONS.pairings).count().get()
     ).data().count;
   }
   const [user, existingDevices, transfers] = await Promise.all([
@@ -75,7 +76,7 @@ export async function countUserData(
   return {
     user: user.exists ? 1 : 0,
     devices: existingDevices.data().count,
-    trustedPairs,
+    pairings,
     transfers: transfers.data().count,
     authUser: authUser ? 1 : 0,
   };

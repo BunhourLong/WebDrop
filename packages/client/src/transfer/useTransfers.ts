@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PeerId } from '@webdrop/shared';
+import type { Peer, PeerId } from '@webdrop/shared';
+import type { Outcome } from '@webdrop/shared/firestore';
+import type { RoomHooks } from '../cloud';
+import { addHistory, type TransferEntry } from '../history';
 import type { CreatePeer } from '../peer';
+import type { Storage } from '../storage';
 import type { RoomLink } from '../useRoom';
 import {
   onIncomingTransfer,
@@ -35,7 +39,32 @@ export type TransferOptions = {
   onFile(file: OfferedFile, data: ArrayBuffer, from: PeerId): void;
   /** A transfer with `peer` finished `done`, either way. */
   onDone?(peer: PeerId): void;
+  /** Where each finished transfer is logged (`webdrop.history`). */
+  storage?: Storage;
+  /** Hears each logged transfer, e.g. `cloud.roomHooks` to upload it. */
+  hooks?: RoomHooks;
+  /** The device behind a socket id, for the log (its uuid and label). */
+  peerOf?(peer: PeerId): Peer | undefined;
 };
+
+/** What the log needs about a transfer, gathered while it runs. */
+type Running = {
+  peer: Peer | undefined;
+  direction: TransferEntry['direction'];
+  files: OfferedFile[];
+  totalBytes: number;
+  startedAt: number;
+  sha256?: string[];
+};
+
+/** The engine's outcome as history stores it (Outcome). */
+export function historyOutcome(outcome: TransferOutcome): Outcome {
+  if (outcome === 'done') return 'completed';
+  // Not answered in time counts as not accepted.
+  if (outcome === 'declined' || outcome === 'expired') return 'declined';
+  if (outcome === 'cancelled') return 'cancelled';
+  return 'failed';
+}
 
 const ENDED = new Set(['waiting', 'offered', 'sending', 'receiving']);
 /** True once a transfer has an outcome. */
@@ -55,6 +84,50 @@ export function useTransfers(
   optionsRef.current = options;
   const cancels = useRef(new Map<string, () => void>());
   const incoming = useRef(new Map<string, IncomingTransfer>());
+  const running = useRef(new Map<string, Running>());
+
+  const begin = useCallback(
+    (id: string, peer: PeerId, run: Omit<Running, 'peer' | 'startedAt'>) =>
+      running.current.set(id, {
+        ...run,
+        // Looked up now: the peer may have left by the time it ends.
+        peer: optionsRef.current.peerOf?.(peer),
+        startedAt: Date.now(),
+      }),
+    [],
+  );
+
+  /** Logs a transfer once, when it ends: locally, then to the hooks. */
+  const log = useCallback((id: string, outcome: TransferOutcome) => {
+    const run = running.current.get(id);
+    running.current.delete(id);
+    if (!run?.peer) return;
+    const result = historyOutcome(outcome);
+    const entry: TransferEntry = {
+      kind: 'transfer',
+      id,
+      at: Date.now(),
+      startedAt: run.startedAt,
+      deviceUuid: run.peer.deviceUuid,
+      label: run.peer.label,
+      platform: run.peer.platform,
+      direction: run.direction,
+      outcome: result,
+      totalBytes: run.totalBytes,
+      files: run.files.map((f, i) => ({
+        name: f.name,
+        sizeBytes: f.size,
+        mimeType: f.mime,
+        // Only a completed transfer's files were checked whole.
+        ...(result === 'completed' && run.sha256?.[i]
+          ? { sha256: run.sha256[i] }
+          : {}),
+      })),
+    };
+    const { storage, hooks } = optionsRef.current;
+    if (storage) addHistory(storage, entry);
+    hooks?.onHistory?.(entry);
+  }, []);
 
   const update = useCallback(
     (id: string, change: Partial<TransferView>) =>
@@ -66,10 +139,15 @@ export function useTransfers(
 
   /** `id` is read when an event fires: a sender only learns it afterwards. */
   const events = useCallback(
-    (id: () => string, peer: PeerId, running: TransferView['status']) => ({
+    (id: () => string, peer: PeerId, status: TransferView['status']) => ({
       onProgress: ({ percent, speed }: { percent: number; speed: number }) =>
-        update(id(), { status: running, percent, speed }),
+        update(id(), { status, percent, speed }),
+      onHashes(sha256: string[]) {
+        const run = running.current.get(id());
+        if (run) run.sha256 = sha256;
+      },
       onEnd(outcome: TransferOutcome) {
+        log(id(), outcome);
         cancels.current.delete(id());
         update(id(), {
           status: outcome,
@@ -78,7 +156,7 @@ export function useTransfers(
         if (outcome === 'done') optionsRef.current.onDone?.(peer);
       },
     }),
-    [update],
+    [update, log],
   );
 
   useEffect(() => {
@@ -91,6 +169,11 @@ export function useTransfers(
     return onIncomingTransfer(deps, transfer => {
       const { offer, from } = transfer;
       incoming.current.set(offer.offerId, transfer);
+      begin(offer.offerId, from, {
+        direction: 'received',
+        files: offer.files,
+        totalBytes: offer.totalBytes,
+      });
       setTransfers(list => [
         {
           id: offer.offerId,
@@ -105,7 +188,7 @@ export function useTransfers(
         ...list,
       ]);
     });
-  }, [link, createPeer]);
+  }, [link, createPeer, begin]);
 
   /** Offers `files` to `to`. Returns an error message if it can't start. */
   const send = useCallback(
@@ -126,6 +209,11 @@ export function useTransfers(
       }
       const { offer, cancel } = started;
       id = offer.offerId;
+      begin(id, to, {
+        direction: 'sent',
+        files: offer.files,
+        totalBytes: offer.totalBytes,
+      });
       cancels.current.set(offer.offerId, cancel);
       setTransfers(list => [
         {
@@ -142,7 +230,7 @@ export function useTransfers(
       ]);
       return undefined;
     },
-    [link, createPeer, events],
+    [link, createPeer, events, begin],
   );
 
   const accept = useCallback(
@@ -166,8 +254,9 @@ export function useTransfers(
       incoming.current.get(id)?.decline();
       incoming.current.delete(id);
       update(id, { status: 'declined' });
+      log(id, 'declined');
     },
-    [update],
+    [update, log],
   );
 
   const cancel = useCallback((id: string) => cancels.current.get(id)?.(), []);

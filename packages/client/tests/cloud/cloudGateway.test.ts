@@ -5,12 +5,10 @@ import {
   QUERY_LIMIT_MAX,
   deviceDoc,
   pairDoc,
-  pairingDoc,
   transferDoc,
   transferToFirestore,
   userDoc,
   type HistoryRecord,
-  type PairingRecord,
 } from '@webdrop/shared/firestore';
 import {
   DEVICE_UUID,
@@ -236,11 +234,10 @@ describe('onSynced (U4.6)', () => {
 });
 
 describe('deleteAllUserData', () => {
-  it('deletes transfers, pairings, pairs, devices, then the users doc, in pages', async () => {
+  it("deletes transfers, each device's pairings, devices, then the users doc, in pages", async () => {
     const g = gateway();
     await g.ensureUserAccount();
     for (let n = 1; n <= 150; n++) await g.uploadTransfer(recordAt(n));
-    store.docs.set(pairingDoc('alice', uuid(1)), {});
     await g.upsertDevice(sampleDevice());
     await g.upsertPair(samplePair(), DEVICE_UUID);
     // A pair under a device whose own doc was never written.
@@ -276,37 +273,5 @@ describe('deleteAllUserData', () => {
     expect([...store.docs.keys()].length).toBe(50);
     await g.deleteAllUserData();
     expect([...store.docs.keys()]).toEqual([]);
-  });
-});
-
-describe('uploadPairing', () => {
-  const pairing: PairingRecord = {
-    id: TRANSFER_ID,
-    deviceUuid: DEVICE_UUID,
-    peerUuid: PEER_UUID,
-    peerLabel: ' Pixel 8 ',
-    peerPlatform: 'android',
-    role: 'sender',
-    outcome: 'paired',
-    at: NOW,
-  };
-
-  it('writes users/{uid}/pairings/{id}, label trimmed, `at` a timestamp', async () => {
-    expect(await gateway().uploadPairing(pairing)).toBe(true);
-    expect(store.docs.get(pairingDoc('alice', TRANSFER_ID))).toEqual({
-      deviceUuid: DEVICE_UUID,
-      peerUuid: PEER_UUID,
-      peerLabel: 'Pixel 8',
-      peerPlatform: 'android',
-      role: 'sender',
-      outcome: 'paired',
-      at: fakeAdapter.fromMillis(NOW),
-    });
-  });
-
-  it('writes nothing without a session', async () => {
-    user = null;
-    expect(await gateway().uploadPairing(pairing)).toBe(false);
-    expect(store.calls).toEqual([]);
   });
 });

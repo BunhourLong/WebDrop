@@ -45,6 +45,11 @@ function Room() {
     {
       iceServers: environment.ICE_SERVERS,
       onFile: download,
+      // Each finished transfer goes to local history, then to the cloud
+      // (users/{uid}/transfers/{offerId}) when there is a session.
+      storage,
+      hooks: cloud?.roomHooks,
+      peerOf: id => room.peers.find(p => p.id === id),
       onDone(peerId) {
         const peer = room.peers.find(p => p.id === peerId);
         if (peer) markUsed(peer.deviceUuid);

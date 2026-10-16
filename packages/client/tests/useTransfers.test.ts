@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi, type Mock } from 'vitest';
+import type { Peer, TransferOffer } from '@webdrop/shared';
+import type { RoomHooks } from '../src/cloud';
+import { loadHistory } from '../src/history';
+import type { Storage } from '../src/storage';
+import {
+  onIncomingTransfer,
+  sendFiles,
+  type IncomingTransfer,
+} from '../src/transfer/controller';
+import type { TransferEvents } from '../src/transfer/transfer';
+import { historyOutcome, useTransfers } from '../src/transfer/useTransfers';
+import type { RoomLink } from '../src/useRoom';
+
+vi.mock('../src/transfer/controller', () => ({
+  sendFiles: vi.fn(),
+  onIncomingTransfer: vi.fn(),
+}));
+
+afterEach(cleanup);
+
+function memoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    getString: k => map.get(k),
+    set: (k, v) => void map.set(k, v),
+    delete: k => void map.delete(k),
+    clearAll: () => map.clear(),
+  };
+}
+
+const OFFER_ID = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+const offer: TransferOffer = {
+  offerId: OFFER_ID,
+  files: [
+    {
+      fileId: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+      name: 'a.txt',
+      size: 3,
+      mime: 'text/plain',
+    },
+  ],
+  totalBytes: 3,
+  expiresAt: Date.now() + 60_000,
+};
+const pixel: Peer = {
+  id: 'sock-b',
+  deviceUuid: '9f1c2e3d-4b5a-4c6d-8e7f-0a1b2c3d4e5f',
+  label: 'Pixel',
+  platform: 'android',
+  clientKind: 'Android app',
+  joinedAt: 0,
+};
+const link = { client: {}, roomId: 'room' } as unknown as RoomLink;
+const HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+
+let storage: Storage;
+let hooks: { onHistory: Mock<NonNullable<RoomHooks['onHistory']>> };
+beforeEach(() => {
+  vi.mocked(sendFiles).mockReset();
+  vi.mocked(onIncomingTransfer).mockReset();
+  storage = memoryStorage();
+  hooks = { onHistory: vi.fn() };
+});
+
+const render = (
+  peerOf = (id: string) => (id === pixel.id ? pixel : undefined),
+) =>
+  renderHook(() =>
+    useTransfers(link, vi.fn(), {
+      onFile: vi.fn(),
+      storage,
+      hooks,
+      peerOf,
+    }),
+  );
+
+test('a completed send is logged with its file hashes, then reported', () => {
+  let events!: TransferEvents;
+  vi.mocked(sendFiles).mockImplementation((_d, _to, _files, e) => {
+    events = e;
+    return { offer, cancel: vi.fn() };
+  });
+  const { result } = render();
+  act(() => {
+    result.current.send(pixel.id, [
+      { name: 'a.txt', mime: 'text/plain', data: new ArrayBuffer(3) },
+    ]);
+  });
+  act(() => {
+    events.onHashes?.([HASH]);
+    events.onEnd('done');
+  });
+
+  const [entry] = loadHistory(storage);
+  expect(entry).toMatchObject({
+    kind: 'transfer',
+    id: OFFER_ID,
+    deviceUuid: pixel.deviceUuid,
+    label: 'Pixel',
+    platform: 'android',
+    direction: 'sent',
+    outcome: 'completed',
+    totalBytes: 3,
+    files: [
+      { name: 'a.txt', sizeBytes: 3, mimeType: 'text/plain', sha256: HASH },
+    ],
+  });
+  expect(hooks.onHistory).toHaveBeenCalledExactlyOnceWith(entry);
+});
+
+function offerIn() {
+  let handler!: (t: IncomingTransfer) => void;
+  vi.mocked(onIncomingTransfer).mockImplementation((_d, h) => {
+    handler = h;
+    return () => {};
+  });
+  const r = render();
+  const transfer = {
+    from: pixel.id,
+    offer,
+    decline: vi.fn(),
+    accept: vi.fn(),
+  } satisfies IncomingTransfer;
+  act(() => handler(transfer));
+  return { ...r, transfer };
+}
+
+test('a declined offer is logged once as received / declined, no hashes', () => {
+  const { result, transfer } = offerIn();
+  act(() => result.current.decline(OFFER_ID));
+
+  expect(transfer.decline).toHaveBeenCalled();
+  const history = loadHistory(storage);
+  expect(history).toHaveLength(1);
+  expect(history[0]).toMatchObject({
+    direction: 'received',
+    outcome: 'declined',
+    files: [{ name: 'a.txt', sizeBytes: 3, mimeType: 'text/plain' }],
+  });
+  expect(
+    history[0].kind === 'transfer' && history[0].files[0],
+  ).not.toHaveProperty('sha256');
+});
+
+test('a received transfer that fails keeps no hashes, even if some arrived', () => {
+  const { result, transfer } = offerIn();
+  let events!: TransferEvents;
+  transfer.accept.mockImplementation(e => {
+    events = e;
+    return { cancel: vi.fn() };
+  });
+  act(() => result.current.accept(OFFER_ID));
+  act(() => {
+    events.onHashes?.([HASH]);
+    events.onEnd('CHANNEL_LOST');
+  });
+
+  const [entry] = loadHistory(storage);
+  expect(entry).toMatchObject({ direction: 'received', outcome: 'failed' });
+  expect(entry.kind === 'transfer' && entry.files[0]).not.toHaveProperty(
+    'sha256',
+  );
+  expect(hooks.onHistory).toHaveBeenCalledTimes(1);
+});
+
+test('nothing is logged for a device it never knew', () => {
+  let events!: TransferEvents;
+  vi.mocked(sendFiles).mockImplementation((_d, _to, _files, e) => {
+    events = e;
+    return { offer, cancel: vi.fn() };
+  });
+  const { result } = render(() => undefined);
+  act(() => {
+    result.current.send('stranger', []);
+  });
+  act(() => events.onEnd('done'));
+  expect(loadHistory(storage)).toEqual([]);
+  expect(hooks.onHistory).not.toHaveBeenCalled();
+});
+
+test('engine outcomes map to the stored ones', () => {
+  expect(historyOutcome('done')).toBe('completed');
+  expect(historyOutcome('declined')).toBe('declined');
+  expect(historyOutcome('expired')).toBe('declined');
+  expect(historyOutcome('cancelled')).toBe('cancelled');
+  expect(historyOutcome('HASH_MISMATCH')).toBe('failed');
+  expect(historyOutcome('CHANNEL_LOST')).toBe('failed');
+});

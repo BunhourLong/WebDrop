@@ -11,9 +11,7 @@ type Props = {
   onBack: () => void;
 };
 
-/** Everything that happened with one device. */
-// TODO(GOAL 3.2): list the files sent / received with this device here once
-// transfer lands (`kind: 'transfer'` history entries).
+/** Everything that happened with one device: pairings and transfers. */
 export default function HistoryDetailScreen({ entries, onBack }: Props) {
   return (
     <SafeAreaView style={_styles.screen}>
@@ -31,7 +29,7 @@ export default function HistoryDetailScreen({ entries, onBack }: Props) {
         ) : null}
       </View>
       <View style={_styles.sectionLabel}>
-        <Text style={_styles.textLabel}>Pairings</Text>
+        <Text style={_styles.textLabel}>Pairings and transfers</Text>
         <Text style={_styles.textLabel}>{entries.length}</Text>
       </View>
       <FlatList

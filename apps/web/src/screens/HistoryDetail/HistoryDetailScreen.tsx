@@ -7,9 +7,7 @@ type Props = {
   onBack: () => void;
 };
 
-/** Everything that happened with one device. */
-// TODO(GOAL 3.2): list the files sent / received with this device here once
-// transfer lands (`kind: 'transfer'` history entries).
+/** Everything that happened with one device: pairings and transfers. */
 export default function HistoryDetailScreen({ entries, onBack }: Props) {
   return (
     <main className="screen">
@@ -20,7 +18,7 @@ export default function HistoryDetailScreen({ entries, onBack }: Props) {
       {entries[0] ? <p className="meta gutter">{entries[0].platform}</p> : null}
       <section aria-labelledby="pairings">
         <div className="section-label">
-          <h2 id="pairings">Pairings</h2>
+          <h2 id="pairings">Pairings and transfers</h2>
           <span>{entries.length}</span>
         </div>
         <ul className="list">

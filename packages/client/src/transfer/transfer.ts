@@ -45,6 +45,12 @@ export interface Progress {
 
 export interface TransferEvents {
   onProgress?(progress: Progress): void;
+  /**
+   * Each file's SHA-256 (hex, offer order), once the whole transfer is in:
+   * the sender's before its `done`, the receiver's after they matched.
+   * Never called for a transfer that doesn't complete.
+   */
+  onHashes?(sha256: string[]): void;
   /** Called once; nothing happens on this transfer after it. */
   onEnd(outcome: TransferOutcome): void;
 }
@@ -102,7 +108,9 @@ export function createSender(
           }
           digests.push(bytesToHex(hash.digest()));
         }
-        if (!self.ended) self.post({ kind: 'done', sha256: digests });
+        if (self.ended) return;
+        events.onHashes?.(digests);
+        self.post({ kind: 'done', sha256: digests });
       } catch {
         self.end('CHANNEL_LOST');
       }
@@ -186,6 +194,7 @@ export function createReceiver(
       );
       files.push([file, out.buffer]);
     }
+    events.onHashes?.(digests);
     for (const [file, data] of files) events.onFile(file, data);
     // End first: the sender closes the channel as soon as it reads `done`.
     self.end('done');

@@ -181,6 +181,7 @@ export function sendFiles(
   });
   const sender = createSender(peer, withIds, {
     onProgress: events.onProgress,
+    onHashes: events.onHashes,
     onEnd: finish,
   });
 

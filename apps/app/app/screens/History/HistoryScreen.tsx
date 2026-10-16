@@ -17,7 +17,7 @@ export default function HistoryScreen({ history, onOpen }: Props) {
         <Text style={_styles.h1}>History</Text>
       </View>
       <View style={_styles.sectionLabel}>
-        <Text style={_styles.textLabel}>Pairings</Text>
+        <Text style={_styles.textLabel}>Pairings and transfers</Text>
         <Text style={_styles.textLabel}>{history.length}</Text>
       </View>
       <FlatList
@@ -30,7 +30,7 @@ export default function HistoryScreen({ history, onOpen }: Props) {
           />
         )}
         ListEmptyComponent={
-          <Text style={_styles.textHint}>No pairings yet.</Text>
+          <Text style={_styles.textHint}>No pairings or transfers yet.</Text>
         }
       />
     </SafeAreaView>
