@@ -1,13 +1,13 @@
-import type { HistoryEntry } from '@webdrop/client';
-import HistoryRow from '../../components/HistoryRow';
+import type { TransferEntry } from '@webdrop/client';
+import HistoryRow, { historyHref } from '../../components/HistoryRow';
 
 type Props = {
   /** One device's entries, newest first. */
-  entries: HistoryEntry[];
+  entries: TransferEntry[];
   onBack: () => void;
 };
 
-/** Everything that happened with one device: pairings and transfers. */
+/** The transfers with one device; a row opens its files. */
 export default function HistoryDetailScreen({ entries, onBack }: Props) {
   return (
     <main className="screen">
@@ -16,15 +16,15 @@ export default function HistoryDetailScreen({ entries, onBack }: Props) {
       </button>
       <h1 className="title">{entries[0]?.label ?? 'Unknown device'}</h1>
       {entries[0] ? <p className="meta gutter">{entries[0].platform}</p> : null}
-      <section aria-labelledby="pairings">
+      <section aria-labelledby="transfers">
         <div className="section-label">
-          <h2 id="pairings">Pairings and transfers</h2>
+          <h2 id="transfers">Transfers</h2>
           <span>{entries.length}</span>
         </div>
         <ul className="list">
           {entries.map((entry, i) => (
             <li key={i}>
-              <HistoryRow entry={entry} />
+              <HistoryRow entry={entry} href={historyHref(entry)} />
             </li>
           ))}
         </ul>

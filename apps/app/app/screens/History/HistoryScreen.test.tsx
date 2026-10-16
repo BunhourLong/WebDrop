@@ -1,16 +1,20 @@
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
-import type { HistoryEntry } from '@webdrop/client';
+import type { TransferEntry } from '@webdrop/client';
 import HistoryScreen from './HistoryScreen';
 
-const entry: HistoryEntry = {
-  kind: 'pairing',
+const entry: TransferEntry = {
+  kind: 'transfer',
+  id: 'offer-1',
   at: 0,
+  startedAt: 0,
   deviceUuid: 'pixel',
   label: 'Pixel',
   platform: 'android',
-  role: 'receiver',
-  outcome: 'closed',
+  direction: 'received',
+  outcome: 'declined',
+  totalBytes: 3,
+  files: [{ name: 'a.txt', sizeBytes: 3, mimeType: 'text/plain' }],
 };
 
 // Unmount so FlatList's render batching timer stops with its test.
@@ -26,12 +30,12 @@ test('lists pairings and opens the device of a tapped row', async () => {
       <HistoryScreen history={[]} onOpen={onOpen} />,
     );
   });
-  expect(texts()).toContain('No pairings or transfers yet.');
+  expect(texts()).toContain('No transfers yet.');
 
   await act(() =>
     tree.update(<HistoryScreen history={[entry]} onOpen={onOpen} />),
   );
-  expect(texts()).toEqual(expect.arrayContaining(['Pixel', 'You declined']));
+  expect(texts()).toEqual(expect.arrayContaining(['Pixel', 'Declined a.txt']));
   await act(() =>
     tree.root.findByProps({ accessibilityRole: 'button' }).props.onPress(),
   );

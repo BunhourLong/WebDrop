@@ -56,6 +56,13 @@ export function loadHistory(storage: Storage): HistoryEntry[] {
   return readJson<HistoryEntry[]>(storage, HISTORY_KEY, [], Array.isArray);
 }
 
+/** Just the transfers, newest first: what the History screens list. */
+export function loadTransfers(storage: Storage): TransferEntry[] {
+  return loadHistory(storage).filter(
+    (e): e is TransferEntry => e.kind === 'transfer',
+  );
+}
+
 export function addHistory(storage: Storage, entry: HistoryEntry): void {
   const history = [entry, ...loadHistory(storage)].slice(0, HISTORY_LIMIT);
   storage.set(HISTORY_KEY, JSON.stringify(history));
