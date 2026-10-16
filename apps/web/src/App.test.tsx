@@ -9,7 +9,6 @@ import { afterEach, expect, test, vi } from 'vitest';
 import {
   HISTORY_KEY,
   TRUSTED_KEY,
-  saveDeviceLabel,
   useRoom,
   type HistoryEntry,
 } from '@webdrop/client';
@@ -123,18 +122,18 @@ test('History lists only transfers; a device page still opens', async () => {
   expect(window.location.hash).toBe('#/history');
 });
 
-test('Home rejoins with the saved label after leaving it', async () => {
+test('Home stays in the room, hidden, while another page is open', async () => {
   room();
   render(<App />);
-  const first = vi.mocked(useRoom).mock.lastCall![1];
 
-  saveDeviceLabel(storage, 'Desk'); // what a successful rename does
-  await go('#/history');
+  vi.mocked(useRoom).mockClear();
+  await go('#/settings');
+  // Still mounted: a removal made here, or by the other device, is synced.
+  expect(useRoom).toHaveBeenCalled();
+  expect(screen.queryByRole('heading', { name: 'WebDrop' })).toBeNull();
+
   await go('#/');
-  expect(vi.mocked(useRoom).mock.lastCall![1]).toEqual({
-    ...first,
-    label: 'Desk',
-  });
+  expect(screen.getByRole('heading', { name: 'WebDrop' })).toBeTruthy();
 });
 
 test('Settings lists trusted devices and removes one', async () => {
@@ -165,7 +164,9 @@ test('Settings lists trusted devices and removes one', async () => {
     screen.getByRole('link', { name: 'History' }).getAttribute('aria-current'),
   ).toBeNull();
   const names = () =>
-    [...document.querySelectorAll('.list .name')].map(n => n.textContent);
+    [...screen.getByRole('main').querySelectorAll('.list .name')].map(
+      n => n.textContent,
+    );
   expect(names()).toEqual(['Pixel', 'Old Mac']); // most recently used first
 
   fireEvent.click(screen.getByRole('button', { name: 'Remove Pixel' }));
