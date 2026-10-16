@@ -8,7 +8,10 @@ require Pod::Executable.execute_command('node', ['-p',
 platform :ios, min_ios_version_supported
 prepare_react_native_project!
 
-linkage = ENV['USE_FRAMEWORKS']
+# React Native Firebase needs the Firebase pods as static frameworks.
+linkage = ENV['USE_FRAMEWORKS'] || 'static'
+$RNFirebaseAsStaticFramework = true
+$RNFirebaseDisableSPM = true # Firebase from CocoaPods; SPM + static collides
 if linkage != nil
   Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
   use_frameworks! :linkage => linkage.to_sym
@@ -30,5 +33,14 @@ target 'WebDrop' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+    # Firebase's gRPC/abseil resource bundles declare iOS 9-12, which
+    # current Xcode rejects. Raise them to React Native's minimum.
+    installer.pods_project.targets.each do |t|
+      t.build_configurations.each do |c|
+        if c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < min_ios_version_supported.to_f
+          c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios_version_supported
+        end
+      end
+    end
   end
 end
