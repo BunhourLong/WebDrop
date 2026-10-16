@@ -267,7 +267,11 @@ limitations).
 - **No account UI yet.** `SessionManager` (sign up, sign in, sign out,
   delete account) is ready but no screen calls it, so for now only a
   restored session or the tests exercise the cloud path.
-- **iOS** is not configured: no `GoogleService-Info.plist`. iPhone users use
-  the web app.
+- **iOS:** put `GoogleService-Info.plist` (gitignored) in
+  `apps/app/ios/WebDrop/`, then `pod install`. A build phase copies it into the
+  app when present; without it `FirebaseApp.configure()` is skipped and the
+  app runs as a guest, like Android without `google-services.json`. The
+  Podfile uses static frameworks with `$RNFirebaseDisableSPM` (Firebase from
+  CocoaPods).
 - **SDK versions:** `firebase` 12 and `@firebase/rules-unit-testing` 5, because
   13 / 6 require Node ≥ 24.12 and the team is on Node 22.
