@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useRoom } from '@webdrop/client';
+import { useRoom, useTransfers, type OfferedFile } from '@webdrop/client';
 import { loadThisDevice } from '../../device';
 import { environment } from '../../environment';
 import { cloud } from '../../services/firebase';
+import { createPeer } from '../../services/peer';
 import { storage } from '../../services/storage';
 import { useActiveTab } from '../../useActiveTab';
 import HomeScreen from './HomeScreen';
@@ -22,22 +23,63 @@ export default function HomeContainer() {
   );
 }
 
-/** Joins the network room on mount, keeps the peer list live, pairs. */
+/** Saves a received file through the browser's downloads. */
+function download(file: OfferedFile, data: ArrayBuffer) {
+  const url = URL.createObjectURL(new Blob([data], { type: file.mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Joins the network room on mount, keeps the peer list live, pairs, sends. */
 function Room() {
   const [device] = useState(loadThisDevice);
-  const { rename, pair, redeemPin, closePairing, ...room } = useRoom(
-    environment.SIGNALLING_URL,
-    device,
-    storage,
-    cloud?.roomHooks,
+  const [sendError, setSendError] = useState<string>();
+  const { rename, pair, redeemPin, closePairing, markUsed, link, ...room } =
+    useRoom(environment.SIGNALLING_URL, device, storage, cloud?.roomHooks);
+  const { transfers, send, accept, decline, cancel, dismiss } = useTransfers(
+    link,
+    createPeer,
+    {
+      iceServers: environment.ICE_SERVERS,
+      onFile: download,
+      onDone(peerId) {
+        const peer = room.peers.find(p => p.id === peerId);
+        if (peer) markUsed(peer.deviceUuid);
+      },
+    },
   );
+
+  const onSend = async (peer: string, files: File[]) => {
+    setSendError(undefined);
+    const outgoing = await Promise.all(
+      files.map(async f => ({
+        name: f.name,
+        mime: f.type || 'application/octet-stream',
+        data: await f.arrayBuffer(),
+      })),
+    );
+    setSendError(send(peer, outgoing));
+  };
+
   return (
     <HomeScreen
       {...room}
+      error={room.error ?? sendError}
       onRename={rename}
       onPair={pair}
       onRedeemPin={redeemPin}
       onClosePairing={closePairing}
+      transfer={{
+        list: transfers,
+        onSend,
+        onAccept: accept,
+        onDecline: decline,
+        onCancel: cancel,
+        onDismiss: dismiss,
+      }}
     />
   );
 }

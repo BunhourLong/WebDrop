@@ -51,6 +51,7 @@ const room = (rename = vi.fn()) =>
     trusted: {},
     forget: vi.fn(),
     markUsed: vi.fn(),
+    link: undefined,
     pair: vi.fn(),
     redeemPin: vi.fn(),
     closePairing: vi.fn(),

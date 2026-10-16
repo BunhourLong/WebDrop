@@ -274,3 +274,55 @@ a.row[href]:hover .name {
   color: var(--accent);
   font: italic 14px var(--serif);
 }
+
+/* ── transfers (CO-4..9) ───────────────────────────────────────────────── */
+.file-pick {
+  position: relative;
+  cursor: pointer;
+}
+
+/* The real input stays clickable inside the label, just invisible. */
+.file-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-pick:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.row-actions {
+  display: flex;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.progress {
+  width: 100%;
+  height: 4px;
+  margin-top: 8px;
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  background: var(--hairline);
+  accent-color: var(--accent);
+}
+
+.progress::-webkit-progress-bar {
+  border-radius: 2px;
+  background: var(--hairline);
+}
+
+.progress::-webkit-progress-value {
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.progress::-moz-progress-bar {
+  border-radius: 2px;
+  background: var(--accent);
+}

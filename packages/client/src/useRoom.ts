@@ -5,6 +5,7 @@ import {
   type PairingFailedPayload,
   type Peer,
   type PeerId,
+  type RoomId,
   type Pin,
 } from '@webdrop/shared';
 import {
@@ -24,6 +25,9 @@ import {
   touchTrusted,
   trustPeer,
 } from './trusted';
+
+/** A joined room's connection: what the transfer controller needs. */
+export type RoomLink = { client: SignallingClient; roomId: RoomId };
 
 /** Who this device says it is on `room:join`. */
 export type Device = Omit<JoinRoomPayload, 'schemaVersion'>;
@@ -71,6 +75,8 @@ export function useRoom(
   const [pairing, setPairing] = useState<Pairing>();
   const [trusted, setTrusted] = useState(() => loadTrusted(storage));
   const clientRef = useRef<SignallingClient>(null);
+  // The joined connection, for transfers (sendFiles / onIncomingTransfer).
+  const [link, setLink] = useState<RoomLink>();
   // Every peer seen this session by socket id: a pairing's peer may have left
   // the room by the time its outcome lands.
   const seenRef = useRef(new Map<PeerId, Peer>());
@@ -96,6 +102,11 @@ export function useRoom(
       setPeers(state.peers);
       setSelfId(client.socket.id);
       setError(undefined);
+      setLink(l =>
+        l?.client === client && l.roomId === state.roomKey
+          ? l
+          : { client, roomId: state.roomKey },
+      );
     });
     client.socket.on('pairing:request', ({ from }) =>
       setPairing({ step: 'entering', peer: from }),
@@ -124,6 +135,7 @@ export function useRoom(
     return () => {
       live = false;
       clientRef.current = null;
+      setLink(undefined);
       client.disconnect();
     };
   }, [url, device, storage]);
@@ -244,6 +256,7 @@ export function useRoom(
     peers,
     selfId,
     error,
+    link,
     rename,
     pairing,
     trusted,

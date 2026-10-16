@@ -1,7 +1,18 @@
 import { useState, type FormEvent } from 'react';
-import type { Pairing, TrustedPeers } from '@webdrop/client';
+import type { Pairing, TransferView, TrustedPeers } from '@webdrop/client';
 import type { Peer, PeerId, Pin } from '@webdrop/shared';
 import PairingPanel from '../../components/PairingPanel';
+import TransferList from '../../components/TransferList';
+
+/** File transfer (CO-4..9): trusted peers get "send"; offers and progress list. */
+export type TransferControls = {
+  list: TransferView[];
+  onSend: (peer: PeerId, files: File[]) => void;
+  onAccept: (id: string) => void;
+  onDecline: (id: string) => void;
+  onCancel: (id: string) => void;
+  onDismiss: (id: string) => void;
+};
 
 type Props = {
   peers: Peer[];
@@ -13,6 +24,7 @@ type Props = {
   onPair: (peer: PeerId) => void;
   onRedeemPin: (from: PeerId, pin: Pin) => void;
   onClosePairing: (peer: PeerId) => void;
+  transfer?: TransferControls;
 };
 
 export default function HomeScreen({
@@ -25,6 +37,7 @@ export default function HomeScreen({
   onPair,
   onRedeemPin,
   onClosePairing,
+  transfer,
 }: Props) {
   // The label being typed for your own row; undefined when not editing.
   const [draft, setDraft] = useState<string>();
@@ -49,6 +62,16 @@ export default function HomeScreen({
           }
           onRedeemPin={onRedeemPin}
           onClose={() => onClosePairing(pairing.peer)}
+        />
+      ) : null}
+      {transfer ? (
+        <TransferList
+          transfers={transfer.list}
+          labelOf={id => peers.find(p => p.id === id)?.label ?? 'Other device'}
+          onAccept={transfer.onAccept}
+          onDecline={transfer.onDecline}
+          onCancel={transfer.onCancel}
+          onDismiss={transfer.onDismiss}
         />
       ) : null}
       <section aria-labelledby="devices">
@@ -109,6 +132,21 @@ export default function HomeScreen({
                     >
                       pair
                     </button>
+                  ) : transfer && trusted[peer.deviceUuid] ? (
+                    // A trusted peer skips the PIN: pick files, they're offered.
+                    <label className="link file-pick">
+                      send
+                      <input
+                        type="file"
+                        multiple
+                        aria-label={`Send files to ${peer.label}`}
+                        onChange={e => {
+                          const files = [...(e.target.files ?? [])];
+                          e.target.value = ''; // the same file can go again
+                          if (files.length) transfer.onSend(peer.id, files);
+                        }}
+                      />
+                    </label>
                   ) : null}
                 </Row>
               </li>
