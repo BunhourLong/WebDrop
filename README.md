@@ -158,7 +158,8 @@ Never imports `react-native` or the DOM.
 src/
   signaling.client.ts   socket.io-client wrapper (acks, auto re-join, retries DEVICE_IN_USE)
   useRoom.ts            React hook: join the room, live peer list, rename, PIN pairing,
-                        trusted peers (forget, markUsed), `link` for transfers
+                        trusted peers (forget, markUsed; a removal tells that device,
+                        `pairing:forget`), `link` for transfers
   useTrustedPeers.ts    trusted peers, live, for a screen outside the room (Settings)
   useSecondsLeft.ts     countdown to an epoch-ms deadline (PIN expiry)
   device.ts             `webdrop.device`: this install's UUID + label, made once

@@ -17,6 +17,7 @@ import type {
   CancelPairingPayload,
   ClientToServerEvents,
   CreatePinPayload,
+  ForgetPairingPayload,
   IcePayload,
   JoinRoomPayload,
   OfferPayload,
@@ -51,6 +52,8 @@ export interface SignallingClient {
   redeemPin(payload: RedeemPinPayload): Promise<void>;
   /** Either side: cancels or declines; the other gets `pairing:failed`. */
   cancelPairing(payload: CancelPairingPayload): Promise<void>;
+  /** UC-9: tells `peer` we removed it; it gets `pairing:forgotten`. */
+  forgetPairing(payload: ForgetPairingPayload): Promise<void>;
 
   sendOffer(payload: OfferPayload): Promise<void>;
   sendAnswer(payload: AnswerPayload): Promise<void>;
@@ -168,6 +171,9 @@ export function createSignallingClient(
     },
     async cancelPairing(payload) {
       await request('pairing:cancel', payload);
+    },
+    async forgetPairing(payload) {
+      await request('pairing:forget', payload);
     },
 
     async sendOffer(payload) {

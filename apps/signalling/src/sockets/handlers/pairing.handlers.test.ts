@@ -76,3 +76,21 @@ test('a malformed create-pin is BAD_REQUEST and not counted', async () => {
   }
   assert.equal((await d.call('pairing:create-pin', { to: 'rl-e' })).ok, true);
 });
+
+test('forget tells a room member it was forgotten, not a stranger', async () => {
+  join('fg-a', 'fg-room');
+  join('fg-b', 'fg-room');
+  join('fg-c', 'fg-other');
+  const a = connect('fg-a');
+
+  assert.equal((await a.call('pairing:forget', { peer: 'fg-b' })).ok, true);
+  assert.deepEqual(a.emitted, [
+    { to: 'fg-b', event: 'pairing:forgotten', payload: { peer: 'fg-a' } },
+  ]);
+
+  const stranger = await a.call('pairing:forget', { peer: 'fg-c' });
+  assert.equal(stranger.error?.code, 'PEER_NOT_FOUND');
+  const bad = await a.call('pairing:forget', { peer: 42 });
+  assert.equal(bad.error?.code, 'BAD_REQUEST');
+  assert.equal(a.emitted.length, 1);
+});

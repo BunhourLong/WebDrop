@@ -6,7 +6,7 @@
  * single-use: redeeming one deletes it.
  */
 import { randomInt } from 'node:crypto';
-import type { PeerId, Pin, PinIssuedPayload } from '@shared/events';
+import type { PeerId, Pin, PinIssuedPayload, RoomId } from '@shared/events';
 import { env } from '../config/env.js';
 import { store } from '../store/memory.store.js';
 import type { PinRecord } from '../store/memory.store.js';
@@ -34,6 +34,16 @@ export function generatePin(): Pin {
   return String(randomInt(0, 10 ** PIN_DIGITS)).padStart(PIN_DIGITS, '0');
 }
 
+/** The room `from` and `to` are both in; throws RoomError if there's none. */
+export function sharedRoom(from: PeerId, to: PeerId): RoomId {
+  const roomId = store.findRoomIdByPeer(from);
+  if (!roomId) throw new RoomError('NOT_IN_ROOM', 'You are not in a room');
+  if (to === from || !isPeerInRoom(roomId, to)) {
+    throw new RoomError('PEER_NOT_FOUND', 'That device is not in your room');
+  }
+  return roomId;
+}
+
 /**
  * Issues a PIN bound to (from, to), replacing any live one for that pair.
  * Throws RoomError unless both are in the same room.
@@ -43,11 +53,7 @@ export function issuePin(
   to: PeerId,
   now = Date.now(),
 ): PinIssuedPayload {
-  const roomId = store.findRoomIdByPeer(from);
-  if (!roomId) throw new RoomError('NOT_IN_ROOM', 'You are not in a room');
-  if (to === from || !isPeerInRoom(roomId, to)) {
-    throw new RoomError('PEER_NOT_FOUND', 'That device is not in your room');
-  }
+  const roomId = sharedRoom(from, to);
 
   const record = {
     from,
