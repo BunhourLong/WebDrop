@@ -1,4 +1,5 @@
 import { isEnded, type TransferView } from '@webdrop/client';
+import { formatBytes } from '../format';
 
 type Props = {
   transfers: TransferView[];
@@ -15,13 +16,6 @@ const OUTCOME: Record<string, string> = {
   declined: 'Declined',
   expired: 'Not answered in time',
 };
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
-}
 
 /** Incoming offers to answer, and every transfer's progress or outcome. */
 export default function TransferList({

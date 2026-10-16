@@ -1,15 +1,15 @@
 import { FlatList, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { HistoryEntry } from '@webdrop/client';
+import type { TransferEntry } from '@webdrop/client';
 import _styles from '@styles';
 import HistoryRow from 'components/HistoryRow';
 
 type Props = {
-  history: HistoryEntry[];
+  history: TransferEntry[];
   onOpen: (deviceUuid: string) => void;
 };
 
-/** Every pairing attempt, newest first. */
+/** Every transfer, newest first. */
 export default function HistoryScreen({ history, onOpen }: Props) {
   return (
     <SafeAreaView style={_styles.screen} edges={['top']}>
@@ -17,7 +17,7 @@ export default function HistoryScreen({ history, onOpen }: Props) {
         <Text style={_styles.h1}>History</Text>
       </View>
       <View style={_styles.sectionLabel}>
-        <Text style={_styles.textLabel}>Pairings and transfers</Text>
+        <Text style={_styles.textLabel}>Transfers</Text>
         <Text style={_styles.textLabel}>{history.length}</Text>
       </View>
       <FlatList
@@ -30,7 +30,7 @@ export default function HistoryScreen({ history, onOpen }: Props) {
           />
         )}
         ListEmptyComponent={
-          <Text style={_styles.textHint}>No pairings or transfers yet.</Text>
+          <Text style={_styles.textHint}>No transfers yet.</Text>
         }
       />
     </SafeAreaView>

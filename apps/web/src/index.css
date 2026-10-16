@@ -326,3 +326,9 @@ a.row[href]:hover .name {
   border-radius: 2px;
   background: var(--accent);
 }
+
+/* The transfer page's last row: the sum of the files above. */
+.row.total .name,
+.row.total .time {
+  font-weight: 600;
+}

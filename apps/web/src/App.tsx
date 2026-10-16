@@ -3,6 +3,7 @@ import HistoryContainer from './screens/History/HistoryContainer';
 import HistoryDetailContainer from './screens/HistoryDetail/HistoryDetailContainer';
 import HomeContainer from './screens/Home/HomeContainer';
 import SettingsContainer from './screens/Settings/SettingsContainer';
+import TransferDetailContainer from './screens/TransferDetail/TransferDetailContainer';
 
 const onHashChange = (notify: () => void) => {
   window.addEventListener('hashchange', notify);
@@ -10,12 +11,12 @@ const onHashChange = (notify: () => void) => {
 };
 
 // ponytail: hash routes (`#/`, `#/history`, `#/history/<deviceUuid>`,
-// `#/settings`), no router dependency; add react-router if routes outgrow
-// this split. Each page mounts on its own, so Home leaves the room while
-// another page is open.
+// `#/history/transfer/<id>`, `#/settings`), no router dependency; add
+// react-router if routes outgrow this split. Each page mounts on its own, so
+// Home leaves the room while another page is open.
 export default function App() {
   const hash = useSyncExternalStore(onHashChange, () => window.location.hash);
-  const [, page, deviceUuid] = hash.split('/');
+  const [, page, deviceUuid, transferId] = hash.split('/');
   const current = page === 'history' || page === 'settings' ? page : 'home';
   const link = (name: typeof current, href: string, text: string) => (
     <a href={href} aria-current={current === name ? 'page' : undefined}>
@@ -35,6 +36,9 @@ export default function App() {
         <HomeContainer />
       ) : current === 'settings' ? (
         <SettingsContainer />
+      ) : deviceUuid === 'transfer' && transferId ? (
+        // Keyed: another transfer is a new page, read fresh.
+        <TransferDetailContainer key={transferId} id={transferId} />
       ) : deviceUuid ? (
         // Keyed: another device's detail is a new page, read fresh.
         <HistoryDetailContainer key={deviceUuid} deviceUuid={deviceUuid} />

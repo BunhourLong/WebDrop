@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { loadHistory } from '@webdrop/client';
+import { loadTransfers } from '@webdrop/client';
 import type { RootStack } from 'navigation';
 import { storage } from 'services/storage/storage';
 import HistoryDetailScreen from './HistoryDetailScreen';
@@ -12,7 +12,7 @@ export default function HistoryDetailContainer({
 }: NativeStackScreenProps<RootStack, 'HistoryDetail'>) {
   const { deviceUuid } = route.params;
   const [entries] = useState(() =>
-    loadHistory(storage).filter(e => e.deviceUuid === deviceUuid),
+    loadTransfers(storage).filter(e => e.deviceUuid === deviceUuid),
   );
   return <HistoryDetailScreen entries={entries} onBack={navigation.goBack} />;
 }
