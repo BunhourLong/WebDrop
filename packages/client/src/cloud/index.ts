@@ -40,6 +40,8 @@ export * from './sessionManager';
 export type RoomHooks = {
   /** `peer` was paired and saved as trusted under `peerUuid`. */
   onTrusted?(peerUuid: string, peer: TrustedPeer): void;
+  /** `peerUuid` was removed from the trusted peers (UC-9). */
+  onForgotten?(peerUuid: string): void;
   /** This device's new label was saved. */
   onRenamed?(label: string): void;
   /** A pairing ended and was saved to the local history. */
@@ -51,7 +53,7 @@ export type Cloud = {
   /** Reads for screens; see dataSelector.useQuery.ts. */
   selector: DataSelector;
   session: SessionManager;
-  /** Pass to `useRoom`: mirrors pairs and renames to the cloud when signed in. */
+  /** Pass to `useRoom`: mirrors pairs, removals and renames to the cloud when signed in. */
   roomHooks: RoomHooks;
 };
 
@@ -112,6 +114,13 @@ export function createCloud({
       gateway
         .upsertPair(pair.data, device.deviceUuid)
         .catch(err => log('upsertPair failed', err));
+    },
+    onForgotten(peerUuid) {
+      const device = localDevice();
+      if (!device) return;
+      gateway
+        .deletePair(peerUuid, device.deviceUuid)
+        .catch(err => log('deletePair failed', err));
     },
     onRenamed() {
       const device = localDevice();

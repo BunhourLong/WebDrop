@@ -6,7 +6,7 @@ import {
   type Peer,
   type ServerToClientEvents,
 } from '@webdrop/shared';
-import { pairingDoc } from '@webdrop/shared/firestore';
+import { pairDoc, pairingDoc } from '@webdrop/shared/firestore';
 import { createCloud } from '../src/cloud';
 import {
   createSignallingClient,
@@ -368,4 +368,80 @@ test('a finished pairing is saved locally and uploaded with the same id', async 
       outcome: 'closed',
     }),
   );
+});
+
+test('a trusted peer gets no PIN; forgetting it brings the PIN back', async () => {
+  const client = fakeClient();
+  client.createPin.mockResolvedValue({ pin: '0420', expiresAt: 9 });
+  const hooks = { onForgotten: vi.fn() };
+  const { result } = renderHook(() =>
+    useRoom('http://test', device, storage, hooks),
+  );
+  client.push([peer, other]);
+  await act(async () => result.current.pair('b'));
+  client.emit('pairing:paired', { peer: 'b' });
+  act(() => result.current.closePairing('b'));
+  client.createPin.mockClear();
+
+  await act(async () => result.current.pair('b'));
+  expect(client.createPin).not.toHaveBeenCalled();
+  expect(result.current.pairing).toBeUndefined();
+
+  act(() => result.current.forget(other.deviceUuid));
+  expect(result.current.trusted).toEqual({});
+  expect(JSON.parse(storage.getString(TRUSTED_KEY)!)).toEqual({});
+  expect(hooks.onForgotten).toHaveBeenCalledWith(other.deviceUuid);
+
+  await act(async () => result.current.pair('b'));
+  expect(client.createPin).toHaveBeenCalledWith({ to: 'b' });
+});
+
+test('markUsed updates lastUsedAt and reports it; strangers are ignored', () => {
+  const saved = {
+    label: 'Pixel',
+    platform: 'android',
+    pairedAt: 1,
+    lastUsedAt: 1,
+  } as const;
+  storage.set(TRUSTED_KEY, JSON.stringify({ [other.deviceUuid]: saved }));
+  fakeClient();
+  const hooks = { onTrusted: vi.fn() };
+  const { result } = renderHook(() =>
+    useRoom('http://test', device, storage, hooks),
+  );
+
+  act(() => result.current.markUsed(other.deviceUuid));
+  const used = result.current.trusted[other.deviceUuid];
+  expect(used.pairedAt).toBe(1);
+  expect(used.lastUsedAt).toBeGreaterThan(1);
+  expect(hooks.onTrusted).toHaveBeenCalledWith(other.deviceUuid, used);
+
+  act(() => result.current.markUsed('stranger'));
+  expect(hooks.onTrusted).toHaveBeenCalledTimes(1);
+  expect(result.current.trusted).not.toHaveProperty('stranger');
+});
+
+test('forgetting a peer deletes its pair from the cloud', async () => {
+  const client = fakeClient();
+  const self = loadDevice(storage, device);
+  const store = new FakeStore();
+  const auth = new FakeAuth();
+  auth.user = { uid: 'anon-1', email: null };
+  const cloud = createCloud({
+    store,
+    auth,
+    storage,
+    isOnline: () => true,
+    log: () => {},
+  });
+  const { result } = renderHook(() =>
+    useRoom('http://test', device, storage, cloud.roomHooks),
+  );
+  client.push([peer, other]);
+  client.emit('pairing:paired', { peer: 'b' });
+  const path = pairDoc('anon-1', self.deviceUuid, other.deviceUuid);
+  await waitFor(() => expect(store.docs.has(path)).toBe(true));
+
+  act(() => result.current.forget(other.deviceUuid));
+  await waitFor(() => expect(store.docs.has(path)).toBe(false));
 });

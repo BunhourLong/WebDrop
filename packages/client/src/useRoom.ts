@@ -16,7 +16,13 @@ import { saveDeviceLabel, uuidV4 } from './device';
 import { addHistory, type HistoryEntry } from './history';
 import type { RoomHooks } from './cloud';
 import type { Storage } from './storage';
-import { loadTrusted, trustPeer } from './trusted';
+import {
+  isTrusted,
+  loadTrusted,
+  removeTrusted,
+  touchTrusted,
+  trustPeer,
+} from './trusted';
 
 /** Who this device says it is on `room:join`. */
 export type Device = Omit<JoinRoomPayload, 'schemaVersion'>;
@@ -161,13 +167,41 @@ export function useRoom(
     [storage],
   );
 
-  /** Sender: asks the server for a PIN to show; `to` is asked to type it. */
-  const pair = useCallback((to: PeerId) => {
-    clientRef.current
-      ?.createPin({ to })
-      .then(issued => setPairing({ step: 'showing', peer: to, ...issued }))
-      .catch((e: Error) => setError(e.message));
-  }, []);
+  /**
+   * Sender: asks the server for a PIN to show; `to` is asked to type it.
+   * A trusted peer is already paired, so it gets no PIN.
+   */
+  const pair = useCallback(
+    (to: PeerId) => {
+      const target = seenRef.current.get(to);
+      if (target && isTrusted(loadTrusted(storage), target.deviceUuid)) return;
+      clientRef.current
+        ?.createPin({ to })
+        .then(issued => setPairing({ step: 'showing', peer: to, ...issued }))
+        .catch((e: Error) => setError(e.message));
+    },
+    [storage],
+  );
+
+  /** Removes a trusted peer (UC-9): the next pairing with it needs a PIN. */
+  const forget = useCallback(
+    (peerUuid: string) => {
+      setTrusted(removeTrusted(storage, peerUuid));
+      hooksRef.current?.onForgotten?.(peerUuid);
+    },
+    [storage],
+  );
+
+  /** A trusted peer was just used (e.g. a transfer): updates `lastUsedAt`. */
+  const markUsed = useCallback(
+    (peerUuid: string) => {
+      const next = touchTrusted(storage, peerUuid);
+      setTrusted(next);
+      if (next[peerUuid])
+        hooksRef.current?.onTrusted?.(peerUuid, next[peerUuid]);
+    },
+    [storage],
+  );
 
   /** Receiver: sends the PIN typed for `from`. Success arrives as `paired`. */
   const redeemPin = useCallback((from: PeerId, pin: Pin) => {
@@ -207,6 +241,8 @@ export function useRoom(
     pairing,
     trusted,
     pair,
+    forget,
+    markUsed,
     redeemPin,
     closePairing,
   };

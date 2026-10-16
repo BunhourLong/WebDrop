@@ -101,7 +101,7 @@ export default function HomeScreen({
                     >
                       edit
                     </button>
-                  ) : selfId && !pairing ? (
+                  ) : selfId && !pairing && !trusted[peer.deviceUuid] ? (
                     <button
                       type="button"
                       className="link"

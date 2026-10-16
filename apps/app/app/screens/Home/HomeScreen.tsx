@@ -93,7 +93,7 @@ export default function HomeScreen({
                   {editing ? 'save' : 'edit'}
                 </Text>
               </PressableScale>
-            ) : selfId && !pairing ? (
+            ) : selfId && !pairing && !trusted[peer.deviceUuid] ? (
               <PressableScale
                 style={_styles.listRowTrailing}
                 onPress={() => onPair(peer.id)}

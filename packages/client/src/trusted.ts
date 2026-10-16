@@ -2,13 +2,9 @@ import type { Peer, Platform } from '@webdrop/shared';
 import { readJson, type Storage } from './storage';
 
 /**
- * DESIGN §5 `webdrop.trusted`, keyed by the peer's device UUID.
- *
- * TODO(SP2, UC-9): there is no "forget peer" yet. When it lands, after
- * removing the peer locally call
- * `cloud.gateway.deletePair(peerUuid, thisDeviceUuid)` (packages/client
- * cloud; a no-op for guests). New pairs already reach the cloud through
- * `useRoom`'s `onTrusted` hook.
+ * DESIGN §5 `webdrop.trusted`, keyed by the peer's device UUID (never its IP
+ * or label). `useRoom` reports every change through its hooks, which mirror
+ * it to the cloud when signed in.
  */
 export const TRUSTED_KEY = 'webdrop.trusted';
 
@@ -41,6 +37,40 @@ export function trustPeer(
   };
   storage.set(TRUSTED_KEY, JSON.stringify(trusted));
   return trusted;
+}
+
+/** O(1): whether `peerUuid` is in the trusted map. */
+export function isTrusted(trusted: TrustedPeers, peerUuid: string): boolean {
+  return Object.prototype.hasOwnProperty.call(trusted, peerUuid);
+}
+
+/** Forgets `peerUuid` (UC-9); returns the new map. */
+export function removeTrusted(
+  storage: Storage,
+  peerUuid: string,
+): TrustedPeers {
+  const { [peerUuid]: _removed, ...trusted } = loadTrusted(storage);
+  storage.set(TRUSTED_KEY, JSON.stringify(trusted));
+  return trusted;
+}
+
+/**
+ * Sets a trusted peer's `lastUsedAt` (e.g. after a transfer); returns the new
+ * map. A peer that isn't trusted is left out.
+ */
+export function touchTrusted(
+  storage: Storage,
+  peerUuid: string,
+  now = Date.now(),
+): TrustedPeers {
+  const trusted = loadTrusted(storage);
+  if (!isTrusted(trusted, peerUuid)) return trusted;
+  const next = {
+    ...trusted,
+    [peerUuid]: { ...trusted[peerUuid], lastUsedAt: now },
+  };
+  storage.set(TRUSTED_KEY, JSON.stringify(next));
+  return next;
 }
 
 /** Merges `peers` in; for a peer known to both, the newer `lastUsedAt` wins. */
