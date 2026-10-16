@@ -128,7 +128,7 @@ vite.config.ts       dev/preview on :19006 (in the server's CORS_ORIGINS), test 
 src/
   main.tsx           entry -> App.tsx
   App.tsx            top navbar + hash routes: #/ Home, #/history, #/history/<deviceUuid>,
-                     #/history/transfer/<id>, #/settings (one page mounted at a time)
+                     #/history/transfer/<id>, #/settings (Home stays mounted, hidden, so the room stays joined)
   index.css
   environment.ts     SIGNALLING_URL (VITE_SIGNALLING_URL), ICE_SERVERS (VITE_ICE_SERVERS)
   device.ts          this browser's identity; first label "Chrome on Windows" from the user agent
