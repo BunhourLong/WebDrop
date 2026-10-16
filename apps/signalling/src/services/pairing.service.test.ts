@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { env } from '../config/env.js';
@@ -11,7 +12,7 @@ const join = (roomKey: string) => {
   rooms.joinRoom({
     roomKey,
     peerId,
-    deviceUuid: '0b6c1e8e-4d0a-4c2b-9a51-3f1f0c2d7e11',
+    deviceUuid: randomUUID(),
     label: 'Pixel',
     platform: 'android',
     clientKind: 'Android app',
@@ -27,8 +28,28 @@ const noPin = { ok: false, reason: 'NO_PIN' };
 const code = (c: string) => (e: unknown) =>
   e instanceof rooms.RoomError && e.code === c;
 
-test('generatePin: 4 digits, zero-padded', () => {
-  for (let i = 0; i < 200; i++) assert.match(pairing.generatePin(), /^\d{4}$/);
+test('U2.1 generatePin: 10,000 draws, always 4 digits, uniform first digit', () => {
+  const draws = 10_000;
+  const firstDigits = new Array<number>(10).fill(0);
+  const seen = new Set<string>();
+  for (let i = 0; i < draws; i++) {
+    const pin = pairing.generatePin();
+    assert.match(pin, /^\d{4}$/);
+    firstDigits[Number(pin[0])]++;
+    seen.add(pin);
+  }
+  // Uniform: each first digit ~1,000. Chi-square with 9 degrees of freedom;
+  // 33.72 is the p = 0.0001 critical value, so a fair generator fails this
+  // about once in 10,000 runs, while a biased one (e.g. modulo) fails often.
+  const expected = draws / 10;
+  const chiSquare = firstDigits.reduce(
+    (sum, n) => sum + (n - expected) ** 2 / expected,
+    0,
+  );
+  assert.ok(chiSquare < 33.72, `first digits ${firstDigits} (χ² ${chiSquare})`);
+  // Leading zeros are kept ("0042"), and draws aren't stuck on a few values.
+  assert.ok(firstDigits[0] > 0);
+  assert.ok(seen.size > 6000, `only ${seen.size} distinct PINs`);
 });
 
 test('issuePin: both must be in the same room', () => {
@@ -45,9 +66,17 @@ test('redeemPin: single use, bound to the pair', () => {
   const { pin, expiresAt } = pairing.issuePin(a, b, 1000);
   assert.equal(expiresAt, 1000 + env.PIN_TTL_MS);
 
-  // Another receiver, or the reverse direction, has no PIN to redeem.
-  assert.deepEqual(pairing.redeemPin(a, c, pin, 1000), noPin);
+  // U2.6: another receiver, or the reverse direction, has no PIN to redeem,
+  // and their tries don't use up the real receiver's.
+  for (let i = 0; i < 10; i++) {
+    assert.deepEqual(pairing.redeemPin(a, c, wrong(pin), 1000), noPin);
+  }
   assert.deepEqual(pairing.redeemPin(b, a, pin, 1000), noPin);
+  assert.deepEqual(pairing.redeemPin(a, b, wrong(pin), 1000), {
+    ok: false,
+    reason: 'PIN_INVALID',
+    attemptsLeft: 4,
+  });
 
   assert.deepEqual(pairing.redeemPin(a, b, pin, 1000), { ok: true });
   assert.deepEqual(pairing.redeemPin(a, b, pin, 1000), noPin); // used up

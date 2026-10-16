@@ -24,6 +24,12 @@ const envSchema = z.object({
     ),
   /** How long a pairing PIN stays redeemable, in milliseconds. */
   PIN_TTL_MS: z.coerce.number().int().positive().default(60_000),
+  /**
+   * pairing:create-pin per socket per PIN_RATE_WINDOW_MS. Each one pops a
+   * request on someone's screen, so a device can't spam the room.
+   */
+  PIN_RATE_LIMIT: z.coerce.number().int().positive().default(5),
+  PIN_RATE_WINDOW_MS: z.coerce.number().int().positive().default(30_000),
   /** Max devices in one room (REQ-24 needs at least 10). */
   MAX_ROOM_PEERS: z.coerce.number().int().positive().default(20),
   /**

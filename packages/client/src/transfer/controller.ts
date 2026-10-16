@@ -21,6 +21,7 @@ import type {
   RoomState,
   TransferOffer,
 } from '@webdrop/shared';
+import { MAX_FILES_PER_OFFER } from '@webdrop/shared/firestore';
 import { uuidV4 } from '../device';
 import type { CreatePeer } from '../peer';
 import type { SignallingClient } from '../signaling.client';
@@ -147,6 +148,10 @@ export function sendFiles(
   files: OutgoingFile[],
   events: TransferEvents,
 ): { offer: TransferOffer; cancel(): void } {
+  // The cloud's transfer record holds at most this many (Security Rules).
+  if (files.length > MAX_FILES_PER_OFFER) {
+    throw new Error(`Send at most ${MAX_FILES_PER_OFFER} files at a time`);
+  }
   const { client, roomId } = deps;
   const withIds = files.map(f => ({ ...f, fileId: uuidV4() }));
   const offer: TransferOffer = {
@@ -181,6 +186,7 @@ export function sendFiles(
   });
   const sender = createSender(peer, withIds, {
     onProgress: events.onProgress,
+    onHashes: events.onHashes,
     onEnd: finish,
   });
 

@@ -10,9 +10,13 @@ both need (the signalling client, the room hook, the transfer and peer
 contracts) lives once in `packages/client`. `apps/app/ios` is kept so the team
 can also test on iPhone.
 
-> **Status: scaffold.** The structure, the socket contract and every type
-> signature are in place and typecheck; most function bodies are stubs that
-> `throw new Error('... not implemented')`. See [Stubs](#stubs).
+> **Status:** rooms, PIN pairing, trusted devices, file transfer (send,
+> receive, save on native) and transfer history work on both clients. Only
+> compression is still a stub; see [Stubs](#stubs).
+>
+> **Branches:** `webdrop-hour` holds the logic (server, `packages/*`, app
+> services). The screens wired to it (Settings, transfer list, TransferDetail)
+> live on `test-filetransfer`, a test UI; the real screens are SP3's.
 
 ## Layout
 
@@ -87,14 +91,19 @@ app/                 source
   boot/              bootstrap / providers      -> @boot/*
   customs/           font + text customisation  -> @customs/*
   environments/      env constants              -> @environments/*
-  navigation/        root native stack: bottom tabs (BubbleTabBar) + pushed screens (HistoryDetail)
+  navigation/        root native stack: bottom tabs (Home, History, Settings) + pushed screens (TransferDetail)
   screens/<Name>/    <Name>Container.tsx (params, data, effects) renders <Name>Screen.tsx (props only)
-  screens/History/   pairing history tab; a row pushes screens/HistoryDetail (one device)
-  components/        BubbleTabBar, PairingSheet (UC-2 bottom sheet), PressableScale (press scale + haptic), HistoryRow
-  store/  hooks/  lib/  types/  constants/
+  screens/History/   every transfer, newest first; a row pushes screens/TransferDetail
+                     (its files: name, size, total)
+  screens/Settings/  trusted devices, remove one (UC-9)
+  components/        BubbleTabBar, PairingSheet (UC-2 bottom sheet), PinEntry, PressableScale
+                     (press scale + haptic), TransferList (offers + progress)
+  lib/deviceLabel.ts first device label: phone model on Android, iPhone/iPad on iOS
+  store/  hooks/  types/  constants/
   services/
     webrtc/peer.ts   react-native-webrtc implementation of the Peer contract
     storage/         MMKV implementation of the Storage contract
+    files/save.ts    received files (react-native-fs): Android Download/WebDrop, iOS Files › On My iPhone › WebDrop
     firebase/        Firestore client (@react-native-firebase)
 assets/fonts/        Newsreader + Instrument Sans (APK assets, Xcode folder ref)
 assets/images/                                  -> @images
@@ -118,17 +127,21 @@ index.html           page shell + font links
 vite.config.ts       dev/preview on :19006 (in the server's CORS_ORIGINS), test env
 src/
   main.tsx           entry -> App.tsx
-  App.tsx            top navbar + hash routes: #/ Home, #/history, #/history/<deviceUuid> (one page mounted at a time)
+  App.tsx            top navbar + hash routes: #/ Home, #/history, #/history/<deviceUuid>,
+                     #/history/transfer/<id>, #/settings (one page mounted at a time)
   index.css
-  environment.ts     SIGNALLING_URL
-  device.ts          this browser's identity (OS from the user agent)
+  environment.ts     SIGNALLING_URL (VITE_SIGNALLING_URL), ICE_SERVERS (VITE_ICE_SERVERS)
+  device.ts          this browser's identity; first label "Chrome on Windows" from the user agent
   useActiveTab.ts    Web Lock: only one tab per browser joins the room
   screens/<Name>/    <Name>Container.tsx + <Name>Screen.tsx, same pattern as apps/app
-  screens/History/   pairing history list; a row links to screens/HistoryDetail (one device)
-  components/        PairingPanel (UC-2: show / type the PIN, outcome), HistoryRow
+  screens/History/   transfer history (loadTransfers); a row links to screens/TransferDetail (its files)
+  screens/Settings/  trusted devices, remove one (UC-9)
+  components/        PairingPanel (UC-2: show / type the PIN, outcome), PinBoxes, HistoryRow,
+                     TransferList (offers + progress)
   services/
     peer.ts          RTCPeerConnection implementation of the Peer contract
-    storage.ts       localStorage implementation of the Storage contract
+    storage.ts       localStorage implementation of the Storage contract (in memory
+                     when localStorage is blocked)
     firebase/        Firestore + Auth (firebase SDK); VITE_FIREBASE_* in .env
 ```
 
@@ -143,20 +156,25 @@ Never imports `react-native` or the DOM.
 
 ```
 src/
-  signaling.client.ts   socket.io-client wrapper (acks, auto re-join)
-  useRoom.ts            React hook: join the room, live peer list, rename, PIN pairing
+  signaling.client.ts   socket.io-client wrapper (acks, auto re-join, retries DEVICE_IN_USE)
+  useRoom.ts            React hook: join the room, live peer list, rename, PIN pairing,
+                        trusted peers (forget, markUsed), `link` for transfers
+  useTrustedPeers.ts    trusted peers, live, for a screen outside the room (Settings)
   useSecondsLeft.ts     countdown to an epoch-ms deadline (PIN expiry)
   device.ts             `webdrop.device`: this install's UUID + label, made once
                         (native gets crypto.getRandomValues from
                         react-native-get-random-values, imported first in index.js)
-  trusted.ts            `webdrop.trusted` read/write over the Storage contract
-  history.ts            `webdrop.history`: pairing outcomes, logged by useRoom
-                        (TODO: file transfers once transfer lands, GOAL 3.2)
+  trusted.ts            `webdrop.trusted`: trust, remove, touch, merge; onTrustedChange
+  history.ts            `webdrop.history`: pairing outcomes (useRoom) and ended
+                        transfers (useTransfers, uploaded to users/{uid}/transfers)
   peer.ts               Peer contract (each app implements it)
-  storage.ts            Storage contract (each app implements it)
+  storage.ts            Storage contract (each app implements it); readJson drops
+                        a corrupt key instead of crashing
   transfer/             framing (chunker), the send/receive engine with
                         back-pressure + progress + SHA-256 while streaming
-                        (transfer, @noble/hashes), compression stub
+                        (transfer, @noble/hashes), offers (controller, at most
+                        100 files), useTransfers (send/accept/decline/cancel,
+                        logs history; formatBytes), compression stub
                         (ArrayBuffer only)
   cloud/                CloudGateway + SessionManager over FirestorePort/AuthPort;
                         data selector + React Query hooks (dataSelector.useQuery.ts)
@@ -174,7 +192,8 @@ src/
   services/room.service.ts    pure logic, never imports socket.io
   services/pairing.service.ts PIN via node:crypto, TTL, single-use
   store/memory.store.ts       in-memory Maps behind a swappable interface
-  utils/                      pino logger, validate/ack helpers
+  utils/                      pino logger, validate/ack helpers, rateLimit
+                              (pairing:create-pin, PIN_RATE_LIMIT per window)
   app.ts                      express: GET /health + CORS only
   server.ts                   http.createServer + attach io
 ```
@@ -187,8 +206,8 @@ The service runs through `tsx` (dev and start); there is no `dist` build step.
 
 ## Stubs
 
-Function bodies throw `... not implemented`, but the signatures are final and
-every stub names the dependency it needs in its own doc comment:
+Only `packages/client/src/transfer/compression.ts` still throws
+`... not implemented`. A stub names the dependency it needs in its doc comment:
 
 ```sh
 grep -rn "npm i -w" apps
@@ -198,8 +217,9 @@ Both `Peer`s are implemented: web on the browser's `RTCPeerConnection` (no depen
 on `react-native-webrtc` (native module: rebuild Android, `pod install` for iOS). Storage is implemented on both apps (MMKV v4 +
 `react-native-nitro-modules` on native, `localStorage` on web).
 
-The signalling handlers are **not** stubbed — the room/PIN/relay flow is wired
-end to end and calls into the stubbed services.
+The signalling server is complete: room/PIN/relay flow end to end, one socket
+per device UUID in a room (`DEVICE_IN_USE`), PIN requests rate-limited
+(`RATE_LIMITED`).
 
 ## Firebase
 

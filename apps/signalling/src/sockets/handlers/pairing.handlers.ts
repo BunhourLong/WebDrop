@@ -8,11 +8,19 @@ import {
   redeemPinPayloadSchema,
 } from '@shared/events';
 import type { PairingFailedPayload, PeerId } from '@shared/events';
+import { env } from '../../config/env.js';
 import type { AppServer, AppSocket } from '../types.js';
 import * as pairingService from '../../services/pairing.service.js';
 import * as roomService from '../../services/room.service.js';
 import { logger } from '../../utils/logger.js';
+import { createRateLimiter } from '../../utils/rateLimit.js';
 import { fail, ok, parsePayload } from '../../utils/socket.utils.js';
+
+/** Keyed by socket id; cleared on disconnect (forgetPinRequests). */
+const pinRequests = createRateLimiter(
+  env.PIN_RATE_LIMIT,
+  env.PIN_RATE_WINDOW_MS,
+);
 
 export function registerPairingHandlers(io: AppServer, socket: AppSocket): void {
   const me = socket.data.peerId;
@@ -20,6 +28,11 @@ export function registerPairingHandlers(io: AppServer, socket: AppSocket): void 
   socket.on(EVENTS.pairing.createPin, (payload, ack) => {
     const input = parsePayload(createPinPayloadSchema, payload, ack);
     if (!input) return;
+    if (!pinRequests.take(me)) {
+      return ack(
+        fail('RATE_LIMITED', 'Too many pairing requests; wait a moment'),
+      );
+    }
 
     try {
       // The PIN goes to the sender only (the ack); the target just gets asked.
@@ -88,6 +101,11 @@ export function dropPairings(io: AppServer, peerId: PeerId): void {
   for (const other of pairingService.dropPinsOf(peerId)) {
     notifyFailed(io, other, peerId, 'left');
   }
+}
+
+/** On disconnect: the socket id is never reused, so its count can go. */
+export function forgetPinRequests(peerId: PeerId): void {
+  pinRequests.forget(peerId);
 }
 
 /** Run on an interval: both sides of an expired PIN are told. */

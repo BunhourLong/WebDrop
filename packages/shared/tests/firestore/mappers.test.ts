@@ -58,10 +58,12 @@ describe('device mapper', () => {
     const doc = deviceToFirestore(device, ts);
     expect(Object.keys(doc).sort()).toEqual([
       'createdAt',
+      'deviceUuid',
       'label',
       'lastSeenAt',
       'platform',
     ]);
+    expect(doc.deviceUuid).toBe(DEVICE_UUID); // stored with its own id
     expect(deviceFromFirestore(DEVICE_UUID, doc, ts)).toEqual(device);
   });
 
@@ -90,6 +92,14 @@ describe('pair mapper', () => {
       { ...pair, peerLabel: ` ${pair.peerLabel} ` },
       ts,
     );
+    expect(Object.keys(doc).sort()).toEqual([
+      'lastUsedAt',
+      'pairedAt',
+      'peerLabel',
+      'peerPlatform',
+      'peerUuid',
+    ]);
+    expect(doc.peerUuid).toBe(PEER_UUID); // stored with its own id
     expect(doc.peerLabel).toBe(pair.peerLabel);
     expect(pairFromFirestore(PEER_UUID, doc, ts)).toEqual(pair);
   });
@@ -157,6 +167,28 @@ describe('transfer mapper', () => {
         NOW,
       ),
     ).toThrow(ZodError);
+  });
+
+  it('a file without sha256 (transfer not completed) is stored without the key', () => {
+    const { sha256: _, ...file } = sampleFile(0);
+    const record = {
+      ...sampleRecord(1),
+      outcome: 'declined' as const,
+      files: [file],
+    };
+    const doc = transferToFirestore(record, ts, NOW);
+    expect(doc.files[0]).toEqual({
+      name: file.name,
+      sizeBytes: file.sizeBytes,
+      mimeType: file.mimeType,
+    });
+    expect('sha256' in doc.files[0]).toBe(false); // Firestore rejects undefined
+    const read = transferFromFirestore(
+      TRANSFER_ID,
+      { ...doc, uploadedAt: null },
+      ts,
+    );
+    expect(read.files).toEqual([file]);
   });
 
   it('round-trips; a pending uploadedAt (null) reads as absent', () => {

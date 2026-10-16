@@ -8,6 +8,11 @@
 export const environment = {
   SIGNALLING_URL: 'https://webdrop-tmzh.onrender.com',
   /**
+   * WebRTC ICE servers (same default as apps/web). STUN helps when local
+   * addresses are hidden; empty = local network only.
+   */
+  ICE_SERVERS: ['stun:stun.l.google.com:19302'] as string[],
+  /**
    * true: use the local Firebase emulators (`npm run firebase:emulators`)
    * instead of the project in google-services.json. Debug builds only.
    */

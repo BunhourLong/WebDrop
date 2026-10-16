@@ -1,5 +1,5 @@
 /**
- * Security Rules tests R1–R10 (FIRESTORE_SETUP 1.5; R10 pairings, Oct 15). Run with
+ * Security Rules tests R1–R9 (FIRESTORE_SETUP 1.5; R5 = devices/{d}/pairings, Oct 16). Run with
  * `npm run firebase:test`, which starts the emulators around them.
  */
 import assert from 'node:assert/strict';
@@ -31,9 +31,6 @@ import {
   devicesCol,
   pairDoc,
   pairToFirestore,
-  pairingDoc,
-  pairingToFirestore,
-  pairingsCol,
   pairsCol,
   transferDoc,
   transferToFirestore,
@@ -79,21 +76,6 @@ const record = (files = 1): HistoryRecord => ({
 });
 const transferData = (files = 1): DocumentData =>
   transferToFirestore(record(files), webTs);
-const PAIRING_ID = '5a6b7c8d-9e0f-4a1b-8c3d-4e5f6a7b8c9d';
-const pairingData = (): DocumentData =>
-  pairingToFirestore(
-    {
-      id: PAIRING_ID,
-      deviceUuid: DEVICE_UUID,
-      peerUuid: PEER_UUID,
-      peerLabel: 'Windows PC',
-      peerPlatform: 'windows',
-      role: 'sender',
-      outcome: 'paired',
-      at: now,
-    },
-    webTs,
-  );
 
 let env: RulesTestEnvironment;
 let alice: Firestore;
@@ -115,7 +97,6 @@ async function seedTree(uid: string) {
     await setDoc(doc(db, deviceDoc(uid, DEVICE_UUID)), deviceData());
     await setDoc(doc(db, pairDoc(uid, DEVICE_UUID, PEER_UUID)), pairData());
     await setDoc(doc(db, transferDoc(uid, TRANSFER_ID)), transferData());
-    await setDoc(doc(db, pairingDoc(uid, PAIRING_ID)), pairingData());
   });
 }
 
@@ -124,13 +105,11 @@ const docPaths = (uid: string) => ({
   device: deviceDoc(uid, DEVICE_UUID),
   pair: pairDoc(uid, DEVICE_UUID, PEER_UUID),
   transfer: transferDoc(uid, TRANSFER_ID),
-  pairing: pairingDoc(uid, PAIRING_ID),
 });
 const colPaths = (uid: string) => [
   devicesCol(uid),
   pairsCol(uid, DEVICE_UUID),
   transfersCol(uid),
-  pairingsCol(uid),
 ];
 const validData = (): Record<
   keyof ReturnType<typeof docPaths>,
@@ -140,7 +119,6 @@ const validData = (): Record<
   device: deviceData(),
   pair: pairData(),
   transfer: transferData(),
-  pairing: pairingData(),
 });
 
 describe('R1 unauthenticated', () => {
@@ -289,6 +267,12 @@ describe('R4 devices', () => {
     );
   });
 
+  it('stores its own uuid: missing or different from the doc id is denied', async () => {
+    const { deviceUuid: _, ...withoutUuid } = deviceData();
+    await assertFails(setDoc(ref(), withoutUuid));
+    await assertFails(setDoc(ref(), { ...deviceData(), deviceUuid: PEER_UUID }));
+  });
+
   it('denies changing createdAt', async () => {
     await setDoc(ref(), deviceData());
     await assertFails(
@@ -301,7 +285,7 @@ describe('R4 devices', () => {
   });
 });
 
-describe('R5 trustedPairs', () => {
+describe('R5 pairings (paired devices)', () => {
   before(() => {
     alice = dbAs(env, 'alice');
   });
@@ -313,6 +297,17 @@ describe('R5 trustedPairs', () => {
 
   it('denies a non-UUID peer id', async () => {
     await assertFails(setDoc(ref('peer'), pairData()));
+  });
+
+  it('stores the peer uuid: missing or different from the doc id is denied', async () => {
+    const { peerUuid: _, ...withoutUuid } = pairData();
+    await assertFails(setDoc(ref(), withoutUuid));
+    await assertFails(setDoc(ref(DEVICE_UUID), pairData())); // id != peerUuid
+  });
+
+  it('the old trustedPairs path is gone', async () => {
+    const old = `${deviceDoc('alice', DEVICE_UUID)}/trustedPairs/${PEER_UUID}`;
+    await assertFails(setDoc(doc(alice, old), pairData()));
   });
 
   it('allows a lastUsedAt update and denies a pairedAt change', async () => {
@@ -484,46 +479,5 @@ describe('R9 owner delete', () => {
     for (const path of [paths.transfer, paths.pair, paths.device, paths.user]) {
       await assertSucceeds(deleteDoc(doc(alice, path)));
     }
-  });
-});
-
-describe('R10 pairings', () => {
-  before(() => {
-    alice = dbAs(env, 'alice');
-  });
-  const ref = (id = PAIRING_ID) => doc(alice, pairingDoc('alice', id));
-
-  it('allows a valid create', async () => {
-    await assertSucceeds(setDoc(ref(), pairingData()));
-  });
-
-  it('denies a non-UUID id, an extra field, a bad role or outcome', async () => {
-    await assertFails(setDoc(ref('pairing'), pairingData()));
-    await assertFails(setDoc(ref(), { ...pairingData(), pin: '0420' }));
-    await assertFails(setDoc(ref(), { ...pairingData(), role: 'admin' }));
-    await assertFails(setDoc(ref(), { ...pairingData(), outcome: 'won' }));
-  });
-
-  it('denies a time far in the future', async () => {
-    const at = Timestamp.fromMillis(now + 10 * MINUTE);
-    await assertFails(setDoc(ref(), { ...pairingData(), at }));
-  });
-
-  it('is write-once: denies an update, allows delete', async () => {
-    await setDoc(ref(), pairingData());
-    await assertFails(updateDoc(ref(), { outcome: 'closed' }));
-    await assertSucceeds(deleteDoc(ref()));
-  });
-
-  it('allows the history query: newest first, one page', async () => {
-    await assertSucceeds(
-      getDocs(
-        query(
-          collection(alice, pairingsCol('alice')),
-          orderBy('at', 'desc'),
-          limit(100),
-        ),
-      ),
-    );
   });
 });

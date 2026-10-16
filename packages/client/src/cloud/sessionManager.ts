@@ -3,11 +3,7 @@
  * sign-out and account deletion. A device without a session is a guest and
  * keeps everything local.
  */
-import type {
-  DeviceIdentity,
-  PairingRecord,
-  TrustedPair,
-} from '@webdrop/shared/firestore';
+import type { DeviceIdentity, TrustedPair } from '@webdrop/shared/firestore';
 import type { CloudGateway } from './cloudGateway';
 import {
   errorCode,
@@ -117,8 +113,8 @@ export type SessionManagerOptions = {
   /** The guest's trusted pairs, uploaded on sign-in (D5). Never history. */
   localPairs: () => TrustedPair[];
   clearGuestData: () => void;
-  /** Saves the cloud's pairs and pairings of this device into local storage. */
-  saveToLocal?: (pairs: TrustedPair[], pairings: PairingRecord[]) => void;
+  /** Saves the cloud's pairs of this device into local storage. */
+  saveToLocal?: (pairs: TrustedPair[]) => void;
   isOnline: () => boolean;
   log?: (message: string, err?: unknown) => void;
   now?: () => number;
@@ -150,11 +146,7 @@ export function createSessionManager({
   /** Local storage is a cache of the cloud: bring this device's data down. */
   async function pull(deviceUuid: string) {
     if (!saveToLocal) return;
-    const [pairs, pairings] = await Promise.all([
-      gateway.fetchPairs(deviceUuid),
-      gateway.fetchPairings(),
-    ]);
-    saveToLocal(pairs, pairings);
+    saveToLocal(await gateway.fetchPairs(deviceUuid));
   }
 
   async function authenticate(run: () => Promise<AuthUser>) {

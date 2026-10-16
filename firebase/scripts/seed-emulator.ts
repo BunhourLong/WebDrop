@@ -165,7 +165,8 @@ export type SeedCounts = {
   authUsers: number;
   users: number;
   devices: number;
-  trustedPairs: number;
+  /** Paired devices, under each device's `pairings`. */
+  pairings: number;
   transfers: number;
 };
 
@@ -180,7 +181,7 @@ export async function seed(
     authUsers: 0,
     users: 0,
     devices: 0,
-    trustedPairs: 0,
+    pairings: 0,
     transfers: 0,
   };
   const byUuid = new Map(
@@ -221,7 +222,7 @@ export async function seed(
         db.doc(pairDoc(user.uid, owner.deviceUuid, peer.deviceUuid)),
         pairToFirestore(pair, adminTs),
       );
-      counts.trustedPairs++;
+      counts.pairings++;
     }
     for (const record of transfers(user, anchor)) {
       batch.set(

@@ -12,6 +12,7 @@
     "test": "jest"
   },
   "dependencies": {
+    "@react-native-documents/picker": "^12.0.2",
     "@react-native-firebase/app": "^26.4.0",
     "@react-native-firebase/auth": "^26.4.0",
     "@react-native-firebase/firestore": "^26.4.0",
@@ -24,6 +25,7 @@
     "@webdrop/shared": "*",
     "react": "19.2.3",
     "react-native": "0.87.1",
+    "react-native-fs": "^2.20.0",
     "react-native-get-random-values": "^2.0.0",
     "react-native-haptic-feedback": "^3.0.0",
     "react-native-mmkv": "^4.3.2",

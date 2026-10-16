@@ -14,6 +14,7 @@ import {
 } from './handlers/room.handlers.js';
 import {
   dropPairings,
+  forgetPinRequests,
   registerPairingHandlers,
   sweepExpiredPins,
 } from './handlers/pairing.handlers.js';
@@ -49,6 +50,7 @@ export function createSocketServer(httpServer: HttpServer): AppServer {
     socket.on('disconnect', (reason) => {
       logger.debug({ peerId: socket.data.peerId, reason }, 'peer disconnected');
       dropPairings(io, socket.data.peerId);
+      forgetPinRequests(socket.data.peerId);
       handleRoomDisconnect(io, socket);
     });
   });

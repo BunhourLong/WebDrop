@@ -13,7 +13,7 @@ import {
   type HistoryEntry,
 } from '@webdrop/client';
 import App from './App';
-import { loadThisDevice } from './device';
+import { labelFromUserAgent, loadThisDevice } from './device';
 import { environment } from './environment';
 import { storage } from './services/storage';
 
@@ -45,10 +45,13 @@ const room = (rename = vi.fn()) =>
     peers: [{ ...loadThisDevice(), id: 'me', joinedAt: 0 }],
     selfId: 'me',
     error: undefined,
+    link: undefined,
     rename,
     pairing: undefined,
     trusted: {},
     pair: vi.fn(),
+    forget: vi.fn(),
+    markUsed: vi.fn(),
     redeemPin: vi.fn(),
     closePairing: vi.fn(),
   });
@@ -66,7 +69,8 @@ test('joins the room and wires Home to it', () => {
   );
   const home = screen.getByRole('link', { name: 'Home' });
   expect(home.getAttribute('aria-current')).toBe('page');
-  expect(screen.getByText('Web browser (you)')).toBeTruthy();
+  const label = labelFromUserAgent(navigator.userAgent);
+  expect(screen.getByText(`${label} (you)`)).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'edit' }));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Desk' } });

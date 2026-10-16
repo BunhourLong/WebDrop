@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AppServer, AppSocket } from '../types.js';
@@ -8,7 +9,7 @@ const join = (peerId: string, roomKey: string) =>
   rooms.joinRoom({
     roomKey,
     peerId,
-    deviceUuid: '0b6c1e8e-4d0a-4c2b-9a51-3f1f0c2d7e11',
+    deviceUuid: randomUUID(),
     label: peerId,
     platform: 'linux',
     clientKind: 'Chrome',

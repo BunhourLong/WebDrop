@@ -1,7 +1,9 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { SCHEMA_VERSION } from '@webdrop/shared';
 import {
   createSignallingClient,
+  JOIN_RETRIES,
+  JOIN_RETRY_MS,
   SignallingError,
 } from '../src/signaling.client';
 
@@ -14,6 +16,8 @@ const { mockHandlers, mockSocket } = vi.hoisted(() => {
     },
     timeout: () => mockSocket,
     emitWithAck: vi.fn(),
+    connect: vi.fn(),
+    disconnect: vi.fn(),
   };
   return { mockHandlers, mockSocket };
 });
@@ -68,4 +72,68 @@ test('re-joins with the latest label on connect, until it leaves', async () => {
   mockSocket.emitWithAck.mockClear();
   mockHandlers.connect();
   expect(mockSocket.emitWithAck).not.toHaveBeenCalled();
+});
+
+const inUse = {
+  ok: false,
+  error: { code: 'DEVICE_IN_USE', message: 'already connected' },
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test('retries a join while our old socket is still listed', async () => {
+  vi.useFakeTimers();
+  const client = createSignallingClient({ url: 'http://test' });
+  const joined = { roomKey: 'k', peers: [], self: {} };
+  mockSocket.emitWithAck
+    .mockResolvedValueOnce(inUse)
+    .mockResolvedValueOnce(inUse)
+    .mockResolvedValueOnce({ ok: true, data: joined });
+
+  const result = client.joinRoom(join);
+  await vi.advanceTimersByTimeAsync(2 * JOIN_RETRY_MS);
+  await expect(result).resolves.toBe(joined);
+  expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(3);
+});
+
+test('gives up with DEVICE_IN_USE after JOIN_RETRIES', async () => {
+  vi.useFakeTimers();
+  const client = createSignallingClient({ url: 'http://test' });
+  mockSocket.emitWithAck.mockResolvedValue(inUse);
+
+  const result = client.joinRoom(join);
+  const settled = expect(result).rejects.toMatchObject({
+    code: 'DEVICE_IN_USE',
+  });
+  await vi.advanceTimersByTimeAsync(JOIN_RETRIES * JOIN_RETRY_MS);
+  await settled;
+  expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(JOIN_RETRIES + 1);
+});
+
+test('stops retrying once disconnected; other errors never retry', async () => {
+  vi.useFakeTimers();
+  const client = createSignallingClient({ url: 'http://test' });
+  mockSocket.emitWithAck.mockResolvedValue(inUse);
+  const result = client.joinRoom(join);
+  const settled = expect(result).rejects.toMatchObject({
+    code: 'DEVICE_IN_USE',
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  client.disconnect();
+  await vi.advanceTimersByTimeAsync(JOIN_RETRY_MS);
+  await settled;
+  expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(2);
+
+  client.connect();
+  mockSocket.emitWithAck.mockReset();
+  mockSocket.emitWithAck.mockResolvedValue({
+    ok: false,
+    error: { code: 'ROOM_FULL', message: 'full' },
+  });
+  await expect(client.joinRoom(join)).rejects.toMatchObject({
+    code: 'ROOM_FULL',
+  });
+  expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(1);
 });

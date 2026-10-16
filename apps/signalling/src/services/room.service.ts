@@ -90,6 +90,18 @@ export function joinRoom(input: JoinRoomInput): RoomJoinedPayload {
   if (existing) return { ...stateOf(input.roomKey), self: existing };
 
   assertNotInOtherRoom(input.peerId);
+  // Trust is keyed by deviceUuid, so two sockets must never share one in a
+  // room: the second could pass as the first's trusted device. The client
+  // retries, since its own dropped socket can linger until the ping times out.
+  const taken = room
+    ? [...room.peers.values()].some((p) => p.deviceUuid === input.deviceUuid)
+    : false;
+  if (taken) {
+    throw new RoomError(
+      'DEVICE_IN_USE',
+      'This device is already connected to the room',
+    );
+  }
   if (room && room.peers.size >= env.MAX_ROOM_PEERS) {
     throw new RoomError('ROOM_FULL', 'That room is full');
   }

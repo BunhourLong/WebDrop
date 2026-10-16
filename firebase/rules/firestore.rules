@@ -70,16 +70,20 @@ service cloud.firestore {
         && d.createdAt is timestamp;
     }
 
-    function validDevice(d) {
-      return hasExactly(d, ['label', 'platform', 'createdAt', 'lastSeenAt'])
+    // `id`: the {deviceUuid} in the path, which the doc also stores.
+    function validDevice(d, id) {
+      return hasExactly(d, ['deviceUuid', 'label', 'platform', 'createdAt', 'lastSeenAt'])
+        && d.deviceUuid == id
         && isLabel(d.label)
         && isPlatform(d.platform)
         && d.createdAt is timestamp
         && d.lastSeenAt is timestamp;
     }
 
-    function validPair(d) {
-      return hasExactly(d, ['peerLabel', 'peerPlatform', 'pairedAt', 'lastUsedAt'])
+    // `id`: the {peerUuid} in the path, which the doc also stores.
+    function validPair(d, id) {
+      return hasExactly(d, ['peerUuid', 'peerLabel', 'peerPlatform', 'pairedAt', 'lastUsedAt'])
+        && d.peerUuid == id
         && isLabel(d.peerLabel)
         && isPlatform(d.peerPlatform)
         && d.pairedAt is timestamp
@@ -120,21 +124,6 @@ service cloud.firestore {
         && d.fileCount == d.files.size();
     }
 
-    function validPairing(d) {
-      return hasExactly(d, [
-          'deviceUuid', 'peerUuid', 'peerLabel', 'peerPlatform', 'role',
-          'outcome', 'at'
-        ])
-        && isUuid(d.deviceUuid)
-        && isUuid(d.peerUuid)
-        && isLabel(d.peerLabel)
-        && isPlatform(d.peerPlatform)
-        && d.role in ['sender', 'receiver']
-        && d.outcome in ['paired', 'closed', 'expired', 'attempts', 'cancelled', 'left']
-        && d.at is timestamp
-        && d.at <= request.time + duration.value(300000, 'ms');
-    }
-
     // ------------------------------------------------------------ users
 
     match /users/{uid} {
@@ -155,22 +144,25 @@ service cloud.firestore {
         // D4: create and update are the same merge write; createdAt is fixed.
         allow create: if isOwner(uid)
           && isUuid(deviceUuid)
-          && validDevice(request.resource.data);
+          && validDevice(request.resource.data, deviceUuid);
         allow update: if isOwner(uid)
-          && validDevice(request.resource.data)
+          && validDevice(request.resource.data, deviceUuid)
           && request.resource.data.createdAt == resource.data.createdAt;
         allow delete: if isOwner(uid);
 
-        // ------------------------------------------------------ trustedPairs
+        // ---------------------------------------------------------- pairings
 
-        match /trustedPairs/{peerUuid} {
+        // One doc per device this one paired with, written on a successful
+        // pairing only (failed attempts stay on the device). Removing the
+        // paired device deletes its doc.
+        match /pairings/{peerUuid} {
           allow get: if isOwner(uid);
           allow list: if limitedList(uid);
           allow create: if isOwner(uid)
             && isUuid(peerUuid)
-            && validPair(request.resource.data);
+            && validPair(request.resource.data, peerUuid);
           allow update: if isOwner(uid)
-            && validPair(request.resource.data)
+            && validPair(request.resource.data, peerUuid)
             && request.resource.data.pairedAt == resource.data.pairedAt;
           allow delete: if isOwner(uid);
         }
@@ -189,18 +181,6 @@ service cloud.firestore {
         allow update: if isOwner(uid)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uploadedAt'])
           && request.resource.data.uploadedAt == request.time;
-        allow delete: if isOwner(uid);
-      }
-
-      // --------------------------------------------------------- pairings
-
-      // One PIN pairing attempt, write-once.
-      match /pairings/{pairingId} {
-        allow get: if isOwner(uid);
-        allow list: if limitedList(uid);
-        allow create: if isOwner(uid)
-          && isUuid(pairingId)
-          && validPairing(request.resource.data);
         allow delete: if isOwner(uid);
       }
     }

@@ -13,7 +13,6 @@ import {
   deviceIdentitySchema,
   historyRecordSchema,
   historyRecordWriteSchema,
-  pairingRecordSchema,
   trustedPairSchema,
   userAccountSchema,
   type DeviceIdentity,
@@ -21,7 +20,6 @@ import {
   type FileDescriptor,
   type HistoryRecord,
   type Outcome,
-  type PairingRecord,
   type TrustedPair,
   type UserAccount,
 } from './schemas';
@@ -46,6 +44,8 @@ export type UserDoc<T> = {
 };
 
 export type DeviceDoc<T> = {
+  /** = the doc id; stored too so a doc reads on its own (rules check it). */
+  deviceUuid: string;
   label: string;
   platform: Platform;
   createdAt: T;
@@ -53,6 +53,8 @@ export type DeviceDoc<T> = {
 };
 
 export type PairDoc<T> = {
+  /** = the doc id; stored too so a doc reads on its own (rules check it). */
+  peerUuid: string;
   peerLabel: string;
   peerPlatform: Platform;
   pairedAt: T;
@@ -63,7 +65,8 @@ export type FileDoc = {
   name: string;
   sizeBytes: number;
   mimeType: string;
-  sha256: string;
+  /** Absent unless the transfer completed. */
+  sha256?: string;
 };
 
 export type TransferDoc<T, S> = {
@@ -80,8 +83,6 @@ export type TransferDoc<T, S> = {
   uploadedAt: S;
   files: FileDoc[];
 };
-
-export type PairingDoc<T> = Omit<PairingRecord, 'id' | 'at'> & { at: T };
 
 /** D14 / D15: what the rules can only reject, the client fixes. */
 const trim = (s: string) => s.trim();
@@ -128,6 +129,7 @@ export function deviceToFirestore<T>(
     label: trim(device.label),
   });
   return {
+    deviceUuid: d.deviceUuid,
     label: d.label,
     platform: d.platform,
     createdAt: ts.fromMillis(d.createdAt),
@@ -149,7 +151,7 @@ export function deviceFromFirestore<T>(
   });
 }
 
-/* ------------------------------ trustedPairs ------------------------------ */
+/* -------------------------------- pairings -------------------------------- */
 
 export function pairToFirestore<T>(
   pair: TrustedPair,
@@ -160,6 +162,7 @@ export function pairToFirestore<T>(
     peerLabel: trim(pair.peerLabel),
   });
   return {
+    peerUuid: p.peerUuid,
     peerLabel: p.peerLabel,
     peerPlatform: p.peerPlatform,
     pairedAt: ts.fromMillis(p.pairedAt),
@@ -186,7 +189,7 @@ export function pairFromFirestore<T>(
 const normaliseFile = (f: FileDescriptor): FileDescriptor => ({
   ...f,
   name: trim(f.name),
-  sha256: f.sha256.toLowerCase(),
+  sha256: f.sha256?.toLowerCase(),
 });
 
 /**
@@ -216,11 +219,12 @@ export function transferToFirestore<T, S>(
     startedAt: ts.fromMillis(r.startedAt),
     finishedAt: ts.fromMillis(r.finishedAt),
     uploadedAt: ts.serverTimestamp(),
+    // No `sha256: undefined`: Firestore rejects undefined field values.
     files: r.files.map(({ name, sizeBytes, mimeType, sha256 }) => ({
       name,
       sizeBytes,
       mimeType,
-      sha256,
+      ...(sha256 ? { sha256 } : {}),
     })),
   };
 }
@@ -252,34 +256,5 @@ export function transferFromFirestore<T>(
         ? undefined
         : ts.toMillis(data.uploadedAt),
     files: data.files,
-  });
-}
-
-/* -------------------------------- pairings -------------------------------- */
-
-export function pairingToFirestore<T>(
-  record: PairingRecord,
-  ts: TimestampAdapter<T>,
-): PairingDoc<T> {
-  const {
-    id: _,
-    at,
-    ...rest
-  } = pairingRecordSchema.parse({
-    ...record,
-    peerLabel: trim(record.peerLabel),
-  });
-  return { ...rest, at: ts.fromMillis(at) };
-}
-
-export function pairingFromFirestore<T>(
-  id: string,
-  data: DocumentFields,
-  ts: TimestampAdapter<T>,
-): PairingRecord {
-  return pairingRecordSchema.parse({
-    ...data,
-    id,
-    at: ts.toMillis(data.at),
   });
 }

@@ -12,7 +12,7 @@ const [alice, bob] = SEED_USERS;
 
 const docsUnder = async (uid: string) => {
   let n = 0;
-  for (const group of ['devices', 'trustedPairs', 'transfers']) {
+  for (const group of ['devices', 'pairings', 'transfers']) {
     const snap = await db.collectionGroup(group).get();
     n += snap.docs.filter(d =>
       d.ref.path.startsWith(`${userDoc(uid)}/`),
@@ -34,7 +34,7 @@ describe('purge-user', () => {
     assert.deepEqual(result.counts, {
       user: 1,
       devices: 2,
-      trustedPairs: 3,
+      pairings: 3,
       transfers: TRANSFERS_PER_USER,
       authUser: 1,
     });
@@ -70,7 +70,7 @@ describe('purge-user', () => {
     assert.deepEqual(again.counts, {
       user: 0,
       devices: 0,
-      trustedPairs: 0,
+      pairings: 0,
       transfers: 0,
       authUser: 0,
     });

@@ -17,8 +17,10 @@ What Report 2 says versus what was built, by section. Decision numbers
 ## §6.2 / Table 14: data model
 
 - **All data under `users/{uid}`**: `users/{uid}`,
-  `devices/{deviceUuid}`, `devices/{deviceUuid}/trustedPairs/{peerUuid}`,
-  `transfers/{transferId}`. Full field tables in `firebase/README.md`.
+  `devices/{deviceUuid}`, `devices/{deviceUuid}/pairings/{peerUuid}` (one doc
+  per successfully paired device; replaces `trustedPairs`, Oct 16),
+  `transfers/{transferId}`. Device and pair docs store their own UUID.
+  Full field tables in `firebase/README.md`.
 - **New field `HistoryRecord.uploadedAt`**: server time of the upload,
   written with `serverTimestamp()` and enforced `== request.time` (D9).
 - **Timestamps** are Firestore `Timestamp`s in the database and epoch ms in
@@ -90,7 +92,7 @@ their cloud calls are documented as TODOs in the code.
 | R2 | User A can't touch user B's documents at any level |
 | R3 | `users`: valid create; wrong email, extra field, untrimmed name denied; only `displayName` updatable |
 | R4 | `devices`: UUID doc id, platform, label bounds, merge update keeps `createdAt` |
-| R5 | `trustedPairs`: create, `lastUsedAt` update, `pairedAt` immutable, delete |
+| R5 | `pairings` (paired devices): create, stored `peerUuid` == doc id, `lastUsedAt` update, `pairedAt` immutable, delete |
 | R6 | `transfers` create: 1 and 100 files allowed; 0, 101, `fileCount` mismatch, bad outcome/direction, negative or fractional `totalBytes`, `finishedAt` before `startedAt` or 10 min ahead, client `uploadedAt`, extra field denied. Per-file cases documented as client-side (D7). |
 | R7 | Re-upload: only `uploadedAt` may change |
 | R8 | List: `limit(100)` allowed, `limit(101)` and no limit denied |
