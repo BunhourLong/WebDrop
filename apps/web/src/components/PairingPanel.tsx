@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import {
   pairingFailedText,
   useSecondsLeft,
   type Pairing,
 } from '@webdrop/client';
 import { pinSchema, type PeerId, type Pin } from '@webdrop/shared';
+import PinBoxes from './PinBoxes';
 
 type Props = {
   pairing: Pairing;
@@ -22,11 +23,12 @@ export default function PairingPanel({
 }: Props) {
   const [pin, setPin] = useState('');
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!pinSchema.safeParse(pin).success) return;
-    onRedeemPin(pairing.peer, pin);
-    setPin('');
+  // The 4th digit sends it; the boxes clear for a retry if it was wrong.
+  const type = (next: string) => {
+    if (pinSchema.safeParse(next).success) {
+      onRedeemPin(pairing.peer, next);
+      setPin('');
+    } else setPin(next);
   };
 
   const close = (text: string) => (
@@ -46,31 +48,17 @@ export default function PairingPanel({
           {close('cancel')}
         </>
       ) : pairing.step === 'entering' ? (
-        <form onSubmit={submit}>
+        <>
           <h2 id="pairing">{label} wants to pair</h2>
           <p className="meta">Type the PIN shown on {label}.</p>
-          <input
-            className="input pin"
-            aria-label="PIN"
-            value={pin}
-            onChange={e => setPin(e.target.value.replace(/\D/g, ''))}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={4} // pinSchema
-            autoFocus
-          />
+          <PinBoxes value={pin} onChange={type} />
           {pairing.attemptsLeft ? (
             <p className="note">
               Wrong PIN, {pairing.attemptsLeft} tries left.
             </p>
           ) : null}
-          <div className="actions">
-            <button type="submit" className="link">
-              pair
-            </button>
-            {close('decline')}
-          </div>
-        </form>
+          {close('decline')}
+        </>
       ) : pairing.step === 'paired' ? (
         <>
           <h2 id="pairing">Paired with {label}</h2>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { loadHistory } from '@webdrop/client';
+import { loadTransfers } from '@webdrop/client';
 import { storage } from '../../services/storage';
 import HistoryDetailScreen from './HistoryDetailScreen';
 
@@ -10,7 +10,7 @@ export default function HistoryDetailContainer({
   deviceUuid: string;
 }) {
   const [entries] = useState(() =>
-    loadHistory(storage).filter(e => e.deviceUuid === deviceUuid),
+    loadTransfers(storage).filter(e => e.deviceUuid === deviceUuid),
   );
   return (
     <HistoryDetailScreen

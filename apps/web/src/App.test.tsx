@@ -8,7 +8,7 @@ import {
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   HISTORY_KEY,
-  saveDeviceLabel,
+  TRUSTED_KEY,
   useRoom,
   type HistoryEntry,
 } from '@webdrop/client';
@@ -45,13 +45,13 @@ const room = (rename = vi.fn()) =>
     peers: [{ ...loadThisDevice(), id: 'me', joinedAt: 0 }],
     selfId: 'me',
     error: undefined,
-    link: undefined,
     rename,
     pairing: undefined,
     trusted: {},
-    pair: vi.fn(),
     forget: vi.fn(),
     markUsed: vi.fn(),
+    link: undefined,
+    pair: vi.fn(),
     redeemPin: vi.fn(),
     closePairing: vi.fn(),
   });
@@ -84,11 +84,26 @@ const go = (hash: string) =>
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
 
-test('History and a device detail are their own pages', async () => {
+test('History lists only transfers; a device page still opens', async () => {
   room();
   storage.set(
     HISTORY_KEY,
-    JSON.stringify([{ ...entry, deviceUuid: 'pixel', label: 'Pixel' }]),
+    JSON.stringify([
+      {
+        kind: 'transfer',
+        id: 'offer-9',
+        at: 1,
+        startedAt: 0,
+        deviceUuid: 'pixel',
+        label: 'Pixel',
+        platform: 'android',
+        direction: 'received',
+        outcome: 'completed',
+        totalBytes: 3,
+        files: [{ name: 'a.txt', sizeBytes: 3, mimeType: 'text/plain' }],
+      },
+      { ...entry, deviceUuid: 'old', label: 'Old pairing' },
+    ]),
   );
   render(<App />);
 
@@ -97,24 +112,108 @@ test('History and a device detail are their own pages', async () => {
   expect(link.getAttribute('aria-current')).toBe('page');
   expect(screen.getByRole('heading', { name: 'History' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'WebDrop' })).toBeNull();
+  expect(screen.getByRole('link', { name: /From Pixel/ })).toBeTruthy();
+  expect(screen.queryByText('Old pairing')).toBeNull(); // pairings aren't listed
 
-  fireEvent.click(screen.getByRole('link', { name: /Pixel/ }));
   await go('#/history/pixel');
   expect(screen.getByRole('heading', { name: 'Pixel' })).toBeTruthy();
+  expect(screen.getByText('Received a.txt')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(window.location.hash).toBe('#/history');
 });
 
-test('Home rejoins with the saved label after leaving it', async () => {
+test('Home stays in the room, hidden, while another page is open', async () => {
   room();
   render(<App />);
-  const first = vi.mocked(useRoom).mock.lastCall![1];
 
-  saveDeviceLabel(storage, 'Desk'); // what a successful rename does
-  await go('#/history');
+  vi.mocked(useRoom).mockClear();
+  await go('#/settings');
+  // Still mounted: a removal made here, or by the other device, is synced.
+  expect(useRoom).toHaveBeenCalled();
+  expect(screen.queryByRole('heading', { name: 'WebDrop' })).toBeNull();
+
   await go('#/');
-  expect(vi.mocked(useRoom).mock.lastCall![1]).toEqual({
-    ...first,
-    label: 'Desk',
-  });
+  expect(screen.getByRole('heading', { name: 'WebDrop' })).toBeTruthy();
+});
+
+test('Settings lists trusted devices and removes one', async () => {
+  room();
+  storage.set(
+    TRUSTED_KEY,
+    JSON.stringify({
+      'uuid-old': {
+        label: 'Old Mac',
+        platform: 'macos',
+        pairedAt: 1,
+        lastUsedAt: 1,
+      },
+      'uuid-new': {
+        label: 'Pixel',
+        platform: 'android',
+        pairedAt: 2,
+        lastUsedAt: 5,
+      },
+    }),
+  );
+  render(<App />);
+
+  await go('#/settings');
+  const link = screen.getByRole('link', { name: 'Settings' });
+  expect(link.getAttribute('aria-current')).toBe('page');
+  expect(
+    screen.getByRole('link', { name: 'History' }).getAttribute('aria-current'),
+  ).toBeNull();
+  const names = () =>
+    [...screen.getByRole('main').querySelectorAll('.list .name')].map(
+      n => n.textContent,
+    );
+  expect(names()).toEqual(['Pixel', 'Old Mac']); // most recently used first
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Pixel' }));
+  expect(names()).toEqual(['Old Mac']);
+  expect(Object.keys(JSON.parse(storage.getString(TRUSTED_KEY)!))).toEqual([
+    'uuid-old',
+  ]);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Old Mac' }));
+  expect(screen.getByText(/No trusted devices/)).toBeTruthy();
+});
+
+test('a transfer row in History opens that transfer, with History still current', async () => {
+  room();
+  storage.set(
+    HISTORY_KEY,
+    JSON.stringify([
+      {
+        kind: 'transfer',
+        id: 'offer-1',
+        at: 0,
+        startedAt: 0,
+        deviceUuid: 'pixel',
+        label: 'Laptop B',
+        platform: 'macos',
+        direction: 'sent',
+        outcome: 'completed',
+        totalBytes: 17,
+        files: [
+          { name: 'a.txt', sizeBytes: 3, mimeType: 'text/plain' },
+          { name: 'b.txt', sizeBytes: 14, mimeType: 'text/plain' },
+        ],
+      },
+    ]),
+  );
+  render(<App />);
+
+  await go('#/history');
+  fireEvent.click(screen.getByRole('link', { name: /To Laptop B/ }));
+  await go('#/history/transfer/offer-1');
+  expect(screen.getByRole('heading', { name: 'To Laptop B' })).toBeTruthy();
+  expect(screen.getByText('a.txt')).toBeTruthy();
+  expect(screen.getByText('b.txt')).toBeTruthy();
+  expect(screen.getByLabelText('Total sent').textContent).toBe('17 B');
+  expect(
+    screen.getByRole('link', { name: 'History' }).getAttribute('aria-current'),
+  ).toBe('page');
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(window.location.hash).toBe('#/history');
 });
