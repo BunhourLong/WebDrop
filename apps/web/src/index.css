@@ -120,29 +120,51 @@ button:active:not(:disabled) {
   letter-spacing: -0.01em;
 }
 
-.pairing form {
-  display: grid;
-  gap: 8px;
-}
-
 .pin {
   font: 56px/1.1 var(--serif);
   letter-spacing: 0.2em;
 }
 
-.input.pin {
-  max-width: 8ch;
-  font-size: 40px;
+/* Four boxes over one transparent input (PinBoxes). */
+.pin-boxes {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  width: max-content;
+  margin: 4px 0;
+}
+
+.pin-box {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 64px;
+  border-bottom: 2px solid var(--hairline);
+  font: 40px/1 var(--serif);
+}
+
+.pin-box.filled {
+  border-bottom-color: var(--ink);
+}
+
+.pin-boxes:focus-within .pin-box.current {
+  border-bottom-color: var(--accent);
+}
+
+.pin-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  opacity: 0;
+  font-size: 16px; /* no iOS zoom on focus */
+  caret-color: transparent;
+  cursor: text;
 }
 
 .note {
   color: var(--accent);
   font: italic 14px var(--serif);
-}
-
-.actions {
-  display: flex;
-  gap: 20px;
 }
 
 .pairing .link {
@@ -251,4 +273,62 @@ a.row[href]:hover .name {
   padding: 14px var(--gutter);
   color: var(--accent);
   font: italic 14px var(--serif);
+}
+
+/* ── transfers (CO-4..9) ───────────────────────────────────────────────── */
+.file-pick {
+  position: relative;
+  cursor: pointer;
+}
+
+/* The real input stays clickable inside the label, just invisible. */
+.file-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-pick:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.row-actions {
+  display: flex;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.progress {
+  width: 100%;
+  height: 4px;
+  margin-top: 8px;
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  background: var(--hairline);
+  accent-color: var(--accent);
+}
+
+.progress::-webkit-progress-bar {
+  border-radius: 2px;
+  background: var(--hairline);
+}
+
+.progress::-webkit-progress-value {
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.progress::-moz-progress-bar {
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* The transfer page's last row: the sum of the files above. */
+.row.total .name,
+.row.total .time {
+  font-weight: 600;
 }

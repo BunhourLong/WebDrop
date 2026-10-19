@@ -162,22 +162,31 @@ test('sender sees the PIN and a countdown, and can cancel', () => {
   expect(onClosePairing).toHaveBeenCalledWith('other');
 });
 
-test('receiver types the PIN: digits only, 4 needed, tries shown', () => {
+test('receiver types the PIN into 4 boxes; the 4th digit sends it', () => {
   const pairing: Pairing = { step: 'entering', peer: 'other', attemptsLeft: 3 };
   const { onRedeemPin, onClosePairing } = renderHome({ pairing });
   const field = screen.getByRole('textbox', { name: 'PIN' });
+  const boxes = () =>
+    [...panel().querySelectorAll('.pin-box')].map(b => b.textContent);
 
   expect(panel().textContent).toContain('Pixel wants to pair');
   expect(screen.getByText('Wrong PIN, 3 tries left.')).toBeTruthy();
+  expect(boxes()).toEqual(['', '', '', '']);
+  expect(screen.queryByRole('button', { name: 'pair' })).toBeNull();
+
   fireEvent.change(field, { target: { value: '04a2' } });
   expect((field as HTMLInputElement).value).toBe('042');
-  fireEvent.submit(field);
+  expect(boxes()).toEqual(['0', '4', '2', '']);
   expect(onRedeemPin).not.toHaveBeenCalled();
 
   fireEvent.change(field, { target: { value: '0420' } });
-  fireEvent.submit(field);
   expect(onRedeemPin).toHaveBeenCalledExactlyOnceWith('other', '0420');
   expect((field as HTMLInputElement).value).toBe('');
+  expect(boxes()).toEqual(['', '', '', '']);
+
+  // A pasted longer string keeps only the first 4 digits.
+  fireEvent.change(field, { target: { value: '1234 5678' } });
+  expect(onRedeemPin).toHaveBeenLastCalledWith('other', '1234');
 
   fireEvent.click(screen.getByRole('button', { name: 'decline' }));
   expect(onClosePairing).toHaveBeenCalledWith('other');
