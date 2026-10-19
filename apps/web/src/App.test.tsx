@@ -8,7 +8,7 @@ import {
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   HISTORY_KEY,
-  saveDeviceLabel,
+  TRUSTED_KEY,
   useRoom,
   type HistoryEntry,
 } from '@webdrop/client';
@@ -105,16 +105,59 @@ test('History and a device detail are their own pages', async () => {
   expect(window.location.hash).toBe('#/history');
 });
 
-test('Home rejoins with the saved label after leaving it', async () => {
+test('Home stays in the room, hidden, while another page is open', async () => {
   room();
   render(<App />);
-  const first = vi.mocked(useRoom).mock.lastCall![1];
 
-  saveDeviceLabel(storage, 'Desk'); // what a successful rename does
-  await go('#/history');
+  vi.mocked(useRoom).mockClear();
+  await go('#/settings');
+  // Still mounted: a removal made here, or by the other device, is synced.
+  expect(useRoom).toHaveBeenCalled();
+  expect(screen.queryByRole('heading', { name: 'WebDrop' })).toBeNull();
+
   await go('#/');
-  expect(vi.mocked(useRoom).mock.lastCall![1]).toEqual({
-    ...first,
-    label: 'Desk',
-  });
+  expect(screen.getByRole('heading', { name: 'WebDrop' })).toBeTruthy();
+});
+
+test('Settings lists trusted devices and removes one', async () => {
+  room();
+  storage.set(
+    TRUSTED_KEY,
+    JSON.stringify({
+      'uuid-old': {
+        label: 'Old Mac',
+        platform: 'macos',
+        pairedAt: 1,
+        lastUsedAt: 1,
+      },
+      'uuid-new': {
+        label: 'Pixel',
+        platform: 'android',
+        pairedAt: 2,
+        lastUsedAt: 5,
+      },
+    }),
+  );
+  render(<App />);
+
+  await go('#/settings');
+  const link = screen.getByRole('link', { name: 'Settings' });
+  expect(link.getAttribute('aria-current')).toBe('page');
+  expect(
+    screen.getByRole('link', { name: 'History' }).getAttribute('aria-current'),
+  ).toBeNull();
+  const names = () =>
+    [...screen.getByRole('main').querySelectorAll('.list .name')].map(
+      n => n.textContent,
+    );
+  expect(names()).toEqual(['Pixel', 'Old Mac']); // most recently used first
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Pixel' }));
+  expect(names()).toEqual(['Old Mac']);
+  expect(Object.keys(JSON.parse(storage.getString(TRUSTED_KEY)!))).toEqual([
+    'uuid-old',
+  ]);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Old Mac' }));
+  expect(screen.getByText(/No trusted devices/)).toBeTruthy();
 });
