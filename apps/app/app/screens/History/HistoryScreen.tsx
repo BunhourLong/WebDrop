@@ -18,7 +18,7 @@ export default function HistoryScreen({ history, onOpen }: Props) {
       </View>
       <View style={_styles.sectionLabel}>
         <Text style={_styles.textLabel}>Pairings</Text>
-        <Text style={_styles.textLabel}>{history.length}</Text>
+        <Text style={_styles.textFiles}>{history.length}</Text>
       </View>
       <FlatList
         data={history}

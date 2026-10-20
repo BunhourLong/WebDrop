@@ -11,7 +11,7 @@ export default function HistoryScreen({
     <main className="screen">
       <h1 className="title">History</h1>
       <section aria-labelledby="transfers">
-        <div className="section-label">
+        <div className="section-label section-title">
           <h2 id="transfers">Transfers</h2>
           <span>{history.length}</span>
         </div>

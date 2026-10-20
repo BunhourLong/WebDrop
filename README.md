@@ -137,7 +137,7 @@ src/
   screens/History/   transfer history (loadTransfers); a row links to screens/TransferDetail (its files)
   screens/Settings/  trusted devices, remove one (UC-9)
   components/        PairingPanel (UC-2: show / type the PIN, outcome), PinBoxes, HistoryRow,
-                     TransferList (offers + progress)
+                     TransferList (offers + progress), QueuedFiles (files waiting to send, × removes)
   services/
     peer.ts          RTCPeerConnection implementation of the Peer contract
     storage.ts       localStorage implementation of the Storage contract (in memory

@@ -292,6 +292,13 @@ const _styles = StyleSheet.create({
     fontSize: fontSize.caption,
     color: colors.mute,
   },
+  textFiles: {
+    fontFamily: InstrumentSans,
+    fontSize: fontSize.sheetTitle,
+    letterSpacing: letterSpacing.label,
+    textTransform: 'uppercase',
+    color: colors.mute,
+  },
   textLabel: {
     // uppercase section label: "DEVICES", "TODAY", "TRUSTED DEVICES"
     fontFamily: InstrumentSans,

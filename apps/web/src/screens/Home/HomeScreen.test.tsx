@@ -291,7 +291,7 @@ const transferControls = () => ({
   onDismiss: vi.fn(),
 });
 
-test('files dropped on a trusted row are offered to that device (C1)', () => {
+test('files dropped on a trusted row wait until send (C1)', () => {
   const transfer = transferControls();
   renderHome({ trusted: { 'pixel-uuid': {} as never }, transfer });
   const row = screen.getByText('Pixel').closest('.row')!;
@@ -301,13 +301,43 @@ test('files dropped on a trusted row are offered to that device (C1)', () => {
   fireEvent.dragLeave(row);
   expect(row.className).not.toContain('dropping');
 
-  const file = new File(['hello'], 'a.txt', { type: 'text/plain' });
+  const a = new File(['hello'], 'a.txt', { type: 'text/plain' });
+  const b = new File(['hi'], 'b.txt', { type: 'text/plain' });
   fireEvent.dragOver(row);
-  fireEvent.drop(row, {
-    dataTransfer: { files: [file] },
-  } as never);
-  expect(transfer.onSend).toHaveBeenCalledExactlyOnceWith('other', [file]);
+  fireEvent.drop(row, { dataTransfer: { files: [a] } } as never);
   expect(row.className).not.toContain('dropping');
+  fireEvent.drop(row, { dataTransfer: { files: [b] } } as never);
+  expect(transfer.onSend).not.toHaveBeenCalled();
+  expect(screen.getByText(/a\.txt/)).toBeTruthy();
+  expect(screen.getByText(/b\.txt/)).toBeTruthy();
+
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Send 2 files to Pixel' }),
+  );
+  expect(transfer.onSend).toHaveBeenCalledExactlyOnceWith('other', [a, b]);
+  expect(screen.queryByText(/a\.txt/)).toBeNull();
+});
+
+test('× takes a queued file back out; the last one hides send', () => {
+  const transfer = transferControls();
+  renderHome({ trusted: { 'pixel-uuid': {} as never }, transfer });
+  const a = new File(['a'], 'a.txt');
+  const b = new File(['b'], 'b.txt');
+  fireEvent.change(screen.getByLabelText('Choose files for Pixel'), {
+    target: { files: [a, b] },
+  });
+  expect(transfer.onSend).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove a.txt' }));
+  expect(screen.queryByText(/a\.txt/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Send 1 file to Pixel' }));
+  expect(transfer.onSend).toHaveBeenCalledExactlyOnceWith('other', [b]);
+
+  fireEvent.change(screen.getByLabelText('Choose files for Pixel'), {
+    target: { files: [a] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Remove a.txt' }));
+  expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull();
 });
 
 test('a drop on an untrusted or own row does nothing', () => {

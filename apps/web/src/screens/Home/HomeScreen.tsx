@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { Pairing, TransferView, TrustedPeers } from '@webdrop/client';
 import type { Peer, PeerId, Pin } from '@webdrop/shared';
 import PairingPanel from '../../components/PairingPanel';
+import QueuedFiles from '../../components/QueuedFiles';
 import TransferList from '../../components/TransferList';
 
 /** File transfer (CO-4..9): trusted peers get "send"; offers and progress list. */
@@ -43,6 +44,10 @@ export default function HomeScreen({
   const [draft, setDraft] = useState<string>();
   // The peer a dragged file hovers over, for the row's drop highlight.
   const [dropPeer, setDropPeer] = useState<PeerId>();
+  // Files picked or dropped per peer, held until the user presses send.
+  const [queued, setQueued] = useState<Record<PeerId, File[]>>({});
+  const queue = (peer: PeerId, files: File[]) =>
+    setQueued(q => ({ ...q, [peer]: [...(q[peer] ?? []), ...files] }));
 
   // §10.3's sheets answer Esc too: a pairing cancels/declines, an offer
   // declines (never accepts — Esc is always the safe exit).
@@ -112,7 +117,7 @@ export default function HomeScreen({
           // Report 1 §10.1 (C1): "dropping files on a device row replaces
           // three clicks with one drag." Desktop-only affordance.
           <p className="hint drop-tip">
-            Drop files on a device to send them.
+            Drop files on a device, then press send.
           </p>
         ) : null}
         <ul
@@ -130,6 +135,7 @@ export default function HomeScreen({
             // Your own row is a form, so Enter in the name field saves.
             const Row = self ? 'form' : 'div';
             const sendable = transfer && !self && trusted[peer.deviceUuid];
+            const files = (sendable && queued[peer.id]) || [];
             return (
               <li key={peer.id}>
                 <Row
@@ -159,8 +165,7 @@ export default function HomeScreen({
                       ? e => {
                           e.preventDefault();
                           setDropPeer(undefined);
-                          const files = [...e.dataTransfer.files];
-                          if (files.length) transfer.onSend(peer.id, files);
+                          queue(peer.id, [...e.dataTransfer.files]);
                         }
                       : undefined
                   }
@@ -212,21 +217,50 @@ export default function HomeScreen({
                     >
                       pair
                     </button>
-                  ) : transfer && trusted[peer.deviceUuid] ? (
-                    // A trusted peer skips the PIN: pick files, they're offered.
-                    <label className="link file-pick">
-                      send
-                      <input
-                        type="file"
-                        multiple
-                        aria-label={`Send files to ${peer.label}`}
-                        onChange={e => {
-                          const files = [...(e.target.files ?? [])];
-                          e.target.value = ''; // the same file can go again
-                          if (files.length) transfer.onSend(peer.id, files);
-                        }}
-                      />
-                    </label>
+                  ) : sendable ? (
+                    // A trusted peer skips the PIN: pick files, then send.
+                    <div className="row-actions">
+                      <label className="link file-pick">
+                        {files.length ? 'add' : 'send'}
+                        <input
+                          type="file"
+                          multiple
+                          aria-label={`Choose files for ${peer.label}`}
+                          onChange={e => {
+                            queue(peer.id, [...(e.target.files ?? [])]);
+                            e.target.value = ''; // the same file can go again
+                          }}
+                        />
+                      </label>
+                      {files.length ? (
+                        <button
+                          type="button"
+                          className="link accept"
+                          aria-label={`Send ${files.length} file${
+                            files.length === 1 ? '' : 's'
+                          } to ${peer.label}`}
+                          onClick={() => {
+                            transfer.onSend(peer.id, files);
+                            setQueued(({ [peer.id]: _, ...q }) => q);
+                          }}
+                        >
+                          send
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {/* Last in the row, so it wraps under the actions and a
+                      drop on it still lands on the row. */}
+                  {files.length ? (
+                    <QueuedFiles
+                      files={files}
+                      onRemove={i =>
+                        setQueued(q => ({
+                          ...q,
+                          [peer.id]: files.filter((_, j) => j !== i),
+                        }))
+                      }
+                    />
                   ) : null}
                 </Row>
               </li>
