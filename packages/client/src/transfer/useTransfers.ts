@@ -287,6 +287,21 @@ export function useTransfers(
     [update, log],
   );
 
+  // An offer nobody answered expires on its own: the sheet's countdown
+  // reaches 0 and the transfer leaves as `expired`, like on the sender.
+  useEffect(() => {
+    if (!transfers.some(t => t.status === 'offered')) return;
+    const timer = setInterval(() => {
+      for (const t of transfers)
+        if (t.status === 'offered' && t.expiresAt && Date.now() > t.expiresAt) {
+          incoming.current.delete(t.id);
+          log(t.id, 'expired');
+          update(t.id, { status: 'expired' });
+        }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [transfers, log, update]);
+
   const cancel = useCallback((id: string) => cancels.current.get(id)?.(), []);
 
   /** Removes a finished transfer from the list. */

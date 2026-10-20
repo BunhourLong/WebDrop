@@ -161,6 +161,21 @@ test('a declined offer is logged once as received / declined, no hashes', () => 
   ).not.toHaveProperty('sha256');
 });
 
+test('an offer nobody answers expires on its own when the countdown ends', () => {
+  vi.useFakeTimers({ now: Date.now() });
+  const { result } = offerIn();
+
+  // The sheet's countdown reaches 0 and the transfer leaves as expired —
+  // the view says so; the history logs it as not accepted.
+  act(() => vi.advanceTimersByTime(61_000));
+  expect(result.current.transfers[0]?.status).toBe('expired');
+  expect(loadHistory(storage)[0]).toMatchObject({
+    direction: 'received',
+    outcome: 'declined',
+  });
+  vi.useRealTimers();
+});
+
 test('a received transfer that fails keeps no hashes, even if some arrived', () => {
   const { result, transfer } = offerIn();
   let events!: TransferEvents;
