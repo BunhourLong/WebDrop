@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { Pairing, TransferView, TrustedPeers } from '@webdrop/client';
 import type { Peer, PeerId, Pin } from '@webdrop/shared';
 import PairingPanel from '../../components/PairingPanel';
@@ -43,6 +43,21 @@ export default function HomeScreen({
   const [draft, setDraft] = useState<string>();
   // The peer a dragged file hovers over, for the row's drop highlight.
   const [dropPeer, setDropPeer] = useState<PeerId>();
+
+  // §10.3's sheets answer Esc too: a pairing cancels/declines, an offer
+  // declines (never accepts — Esc is always the safe exit).
+  const firstOffer = transfer?.list.find(t => t.status === 'offered');
+  const declineOffer = transfer?.onDecline;
+  useEffect(() => {
+    if (!pairing && !firstOffer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (pairing) onClosePairing(pairing.peer);
+      else if (firstOffer) declineOffer?.(firstOffer.id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pairing, firstOffer, declineOffer, onClosePairing]);
 
   const save = (e: FormEvent) => {
     e.preventDefault();

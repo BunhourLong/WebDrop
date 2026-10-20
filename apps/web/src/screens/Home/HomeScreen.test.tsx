@@ -6,7 +6,7 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { Pairing } from '@webdrop/client';
+import type { Pairing, TransferView } from '@webdrop/client';
 import type { Peer } from '@webdrop/shared';
 import HomeScreen from './HomeScreen';
 
@@ -222,6 +222,42 @@ test('a wrong PIN shakes the boxes, then it stops', () => {
   act(() => vi.advanceTimersByTime(400));
   expect(panel().className).not.toContain('shake');
   vi.useRealTimers();
+});
+
+test('Escape closes the pairing sheet and declines offers', () => {
+  const { onClosePairing } = renderHome({
+    pairing: { step: 'showing', peer: 'other', pin: '0420', expiresAt: 60_000 },
+  });
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(onClosePairing).toHaveBeenCalledWith('other');
+  cleanup();
+
+  const transfer = { ...transferControls(), list: [] };
+  const offer: TransferView = {
+    id: 'offer-1',
+    peer: 'other',
+    direction: 'in',
+    files: [
+      {
+        fileId: 'f1',
+        name: 'a.txt',
+        size: 3,
+        mime: 'text/plain',
+      },
+    ],
+    totalBytes: 3,
+    status: 'offered',
+    percent: 0,
+    speed: 0,
+    expiresAt: Date.now() + 30_000,
+  };
+  renderHome({
+    trusted: { 'pixel-uuid': {} as never },
+    transfer: { ...transfer, list: [offer] },
+  });
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(transfer.onDecline).toHaveBeenCalledWith('offer-1');
+  expect(transfer.onAccept).not.toHaveBeenCalled();
 });
 
 test('shows the outcome, even after the peer left', () => {
