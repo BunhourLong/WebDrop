@@ -3,6 +3,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { TransferView } from '@webdrop/client';
 import TransferList from './TransferList';
 
+// jsdom has no canvas for the celebration to paint on.
+vi.mock('canvas-confetti', () => ({ default: vi.fn() }));
+
 afterEach(cleanup);
 
 const offer: TransferView = {

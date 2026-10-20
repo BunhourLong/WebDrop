@@ -307,8 +307,8 @@ a.row[href]:hover .name {
   }
 }
 
-/* A transfer appearing is an arrival; let it arrive. */
-.transfer {
+/* A row appearing is an arrival; let it arrive (transfers, devices, history). */
+.list > li {
   animation: arrive 0.18s ease-out;
 }
 
@@ -326,7 +326,7 @@ a.row[href]:hover .name {
 @media (prefers-reduced-motion: reduce) {
   .sheet,
   .pin-box:not(:empty),
-  .transfer,
+  .list > li,
   .transfer-card:has(.progress) .progress::after {
     animation: none;
   }

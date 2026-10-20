@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import confetti from 'canvas-confetti';
 import {
   formatBytes,
   isEnded,
@@ -22,6 +24,20 @@ const OUTCOME: Record<string, string> = {
   // REQ-21: a hash mismatch discards the whole transfer.
   HASH_MISMATCH: '✗ damaged, discarded',
 };
+
+/** UC-10's happy ending gets one burst, in the app's palette. Off when the
+ * user prefers reduced motion. */
+function celebrate() {
+  // jsdom has no matchMedia; there, motion is fine and the canvas is the
+  // mocked no-op.
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  confetti({
+    particleCount: 90,
+    spread: 70,
+    origin: { y: 0.7 },
+    colors: ['#8a3b1f', '#d9d1c4', '#1f1b16'],
+  });
+}
 
 const running = (t: TransferView) =>
   t.status === 'sending' || t.status === 'receiving';
@@ -151,6 +167,17 @@ export default function TransferList({
 }: Props) {
   const offers = transfers.filter(t => t.status === 'offered');
   const rest = transfers.filter(t => t.status !== 'offered');
+
+  // One burst per transfer, the moment it lands verified.
+  const celebrated = useRef(new Set<string>());
+  useEffect(() => {
+    for (const t of transfers)
+      if (t.status === 'done' && !celebrated.current.has(t.id)) {
+        celebrated.current.add(t.id);
+        celebrate();
+      }
+  }, [transfers]);
+
   return (
     <>
       {offers.length ? (
