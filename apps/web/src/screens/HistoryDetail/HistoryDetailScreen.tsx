@@ -17,7 +17,7 @@ export default function HistoryDetailScreen({ entries, onBack }: Props) {
       <h1 className="title">{entries[0]?.label ?? 'Unknown device'}</h1>
       {entries[0] ? <p className="meta gutter">{entries[0].platform}</p> : null}
       <section aria-labelledby="transfers">
-        <div className="section-label">
+        <div className="section-label section-title">
           <h2 id="transfers">Transfers</h2>
           <span>{entries.length}</span>
         </div>

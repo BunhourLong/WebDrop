@@ -39,7 +39,7 @@ export default function TransferDetailScreen({ transfer, onBack }: Props) {
         <time dateTime={at.toISOString()}>{at.toLocaleString()}</time>
       </p>
       <section aria-labelledby="files">
-        <div className="section-label">
+        <div className="section-label section-title">
           <h2 id="files">Files</h2>
           <span>{transfer.files.length}</span>
         </div>

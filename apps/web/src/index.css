@@ -109,6 +109,11 @@ label.file-pick:active {
   font: inherit;
 }
 
+/* A detail page's main list header: bigger than a label, under .sheet-title. */
+.section-title {
+  font: 500 16px var(--serif);
+}
+
 /* ── pairing (UC-2) ────────────────────────────────────────────────────── */
 .pairing {
   display: grid;
@@ -395,6 +400,68 @@ a.row[href]:hover .name {
   font-size: 11.5px;
 }
 
+/* Files queued for a device (QueuedFiles): name, size, a round accent ×.
+   The row wraps so the list sits under the actions, × under send. */
+.row:has(> .queued) {
+  flex-wrap: wrap;
+}
+
+.queued {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.queued li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.queued-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queued-size {
+  flex-shrink: 0;
+  color: var(--mute);
+  font-size: 11.5px;
+}
+
+.unqueue {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #8a3b1f1a;
+  color: var(--accent);
+}
+
+.unqueue svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.unqueue:hover,
+.unqueue:focus-visible {
+  outline: none;
+  background: var(--accent);
+  color: var(--paper);
+}
+
 /* Figure 29e: the progress card's big percentage. */
 .percent {
   font: 500 30px/1 var(--serif);
@@ -471,6 +538,8 @@ a.row[href]:hover .name {
 /* ── transfers (CO-4..9) ───────────────────────────────────────────────── */
 .file-pick {
   position: relative;
+  /* An unclipped file input (WebKit) spills past the label over send. */
+  overflow: hidden;
   cursor: pointer;
 }
 
