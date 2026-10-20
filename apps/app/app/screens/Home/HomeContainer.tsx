@@ -1,9 +1,18 @@
 import { useState } from 'react';
 import { Platform } from 'react-native';
-import { loadDevice, useRoom, type Device } from '@webdrop/client';
+import {
+  loadDevice,
+  useRoom,
+  useTransfers,
+  type Device,
+  type OfferedFile,
+} from '@webdrop/client';
 import { environment } from '@environments/environment';
+import { saveReceived } from 'services/files/save';
+import { readPicked, type PickedFile } from 'services/files/pick';
 import { cloud } from 'services/firebase';
 import { storage } from 'services/storage/storage';
+import { createPeer } from 'services/webrtc/peer';
 import HomeScreen from './HomeScreen';
 
 const FRESH = Platform.select<Omit<Device, 'deviceUuid'>>({
@@ -15,24 +24,68 @@ const FRESH = Platform.select<Omit<Device, 'deviceUuid'>>({
   },
 });
 
-/** Joins the network room on mount, keeps the peer list live, pairs. */
+/** Joins the network room on mount, keeps the peer list live, pairs, sends. */
 export default function HomeContainer() {
   // This install's identity (`webdrop.device`), read per mount so a saved
   // rename is picked up.
   const [device] = useState(() => loadDevice(storage, FRESH));
-  const { rename, pair, redeemPin, closePairing, ...room } = useRoom(
-    environment.SIGNALLING_URL,
-    device,
-    storage,
-    cloud?.roomHooks,
+  const [sendError, setSendError] = useState<string>();
+  const { rename, pair, redeemPin, closePairing, markUsed, link, ...room } =
+    useRoom(environment.SIGNALLING_URL, device, storage, cloud?.roomHooks);
+  const { transfers, send, accept, decline, cancel, dismiss } = useTransfers(
+    link,
+    createPeer,
+    {
+      iceServers: environment.ICE_SERVERS,
+      onFile: (file: OfferedFile, data: ArrayBuffer) => {
+        saveReceived(file.name, data).catch(e =>
+          setSendError(e instanceof Error ? e.message : 'Could not save file'),
+        );
+      },
+      // Each finished transfer goes to local history, then to the cloud
+      // when there is a session.
+      storage,
+      hooks: cloud?.roomHooks,
+      peerOf: id => room.peers.find(p => p.id === id),
+      onDone(peerId) {
+        const peer = room.peers.find(p => p.id === peerId);
+        if (peer) markUsed(peer.deviceUuid);
+      },
+    },
   );
+
+  const onSend = async (peer: string, files: PickedFile[]) => {
+    setSendError(undefined);
+    try {
+      const outgoing = await Promise.all(
+        files.map(async f => ({
+          name: f.name,
+          mime: f.mime,
+          data: await readPicked(f),
+        })),
+      );
+      setSendError(send(peer, outgoing));
+    } catch (e) {
+      setSendError(e instanceof Error ? e.message : 'Could not read file');
+    }
+  };
+
   return (
     <HomeScreen
       {...room}
+      error={room.error ?? sendError}
       onRename={rename}
       onPair={pair}
       onRedeemPin={redeemPin}
       onClosePairing={closePairing}
+      transfer={{
+        list: transfers,
+        onSend,
+        onAccept: accept,
+        onDecline: decline,
+        onCancel: cancel,
+        onDismiss: dismiss,
+      }}
     />
   );
 }
