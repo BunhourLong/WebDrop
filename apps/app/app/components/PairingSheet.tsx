@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
+  Pressable,
   Text,
   TextInput,
   View,
@@ -54,7 +55,11 @@ export default function PairingSheet({
     <Modal transparent animationType="slide" onRequestClose={onClose}>
       {/* edge-to-edge: the window no longer resizes for the keyboard */}
       <KeyboardAvoidingView behavior="padding" style={_styles.modal}>
-        <View style={_styles.modalScrim} />
+        <Pressable
+          style={_styles.modalScrim}
+          accessibilityLabel="Close"
+          onPress={onClose}
+        />
         <View style={_styles.containerModal}>
           {pairing.step === 'showing' ? (
             <>
