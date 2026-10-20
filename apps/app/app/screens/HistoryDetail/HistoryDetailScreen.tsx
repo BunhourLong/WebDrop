@@ -1,20 +1,23 @@
 import { FlatList, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { HistoryEntry } from '@webdrop/client';
+import type { TransferEntry } from '@webdrop/client';
 import _styles from '@styles';
 import HistoryRow from 'components/HistoryRow';
 import PressableScale from 'components/PressableScale';
 
 type Props = {
   /** One device's entries, newest first. */
-  entries: HistoryEntry[];
+  entries: TransferEntry[];
   onBack: () => void;
+  onOpen: (id: string) => void;
 };
 
-/** Everything that happened with one device. */
-// TODO(GOAL 3.2): list the files sent / received with this device here once
-// transfer lands (`kind: 'transfer'` history entries).
-export default function HistoryDetailScreen({ entries, onBack }: Props) {
+/** The transfers with one device; a row opens its files. */
+export default function HistoryDetailScreen({
+  entries,
+  onBack,
+  onOpen,
+}: Props) {
   return (
     <SafeAreaView style={_styles.screen}>
       <View style={_styles.header}>
@@ -31,13 +34,17 @@ export default function HistoryDetailScreen({ entries, onBack }: Props) {
         ) : null}
       </View>
       <View style={_styles.sectionLabel}>
-        <Text style={_styles.textLabel}>Pairings</Text>
+        <Text style={_styles.textLabel}>Transfers</Text>
         <Text style={_styles.textLabel}>{entries.length}</Text>
       </View>
       <FlatList
         data={entries}
         renderItem={({ item, index }) => (
-          <HistoryRow entry={item} last={index === entries.length - 1} />
+          <HistoryRow
+            entry={item}
+            last={index === entries.length - 1}
+            onPress={() => onOpen(item.id)}
+          />
         )}
       />
     </SafeAreaView>

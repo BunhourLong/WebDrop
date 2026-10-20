@@ -1,4 +1,4 @@
-import { Modal, Text, View } from 'react-native';
+import { Modal, Pressable, Text, View } from 'react-native';
 import {
   formatBytes,
   isEnded,
@@ -83,7 +83,12 @@ function OfferSheet({
       onRequestClose={() => offers.forEach(t => onDecline(t.id))}
     >
       <View style={_styles.modal}>
-        <View style={_styles.modalScrim} />
+        {/* Tapping outside is back's twin: the safe exit, decline. */}
+        <Pressable
+          style={_styles.modalScrim}
+          accessibilityLabel="Decline"
+          onPress={() => offers.forEach(t => onDecline(t.id))}
+        />
         <View style={[_styles.containerModal, _styles.containerModalFlush]}>
           <Text style={_styles.modalTitle}>Incoming</Text>
           {offers.map(t => (

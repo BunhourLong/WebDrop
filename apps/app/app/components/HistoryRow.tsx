@@ -1,5 +1,5 @@
 import { Text, View } from 'react-native';
-import { historyText, type HistoryEntry } from '@webdrop/client';
+import { historyText, historyWho, type HistoryEntry } from '@webdrop/client';
 import _styles from '@styles';
 import PressableScale from './PressableScale';
 
@@ -10,7 +10,7 @@ type Props = {
   onPress?: () => void;
 };
 
-/** One pairing: the device, how it ended, and when. */
+/** One pairing or transfer: who with, how it ended, and when. */
 export default function HistoryRow({ entry, last, onPress }: Props) {
   return (
     <PressableScale
@@ -20,7 +20,7 @@ export default function HistoryRow({ entry, last, onPress }: Props) {
       accessibilityRole={onPress ? 'button' : undefined}
     >
       <View style={_styles.listRowBody}>
-        <Text style={_styles.textName}>{entry.label}</Text>
+        <Text style={_styles.textName}>{historyWho(entry)}</Text>
         <Text style={_styles.textMeta}>{historyText(entry)}</Text>
       </View>
       <Text style={_styles.historyTime}>

@@ -13,10 +13,13 @@ import BubbleTabBar from 'components/BubbleTabBar';
 import HistoryContainer from 'screens/History/HistoryContainer';
 import HistoryDetailContainer from 'screens/HistoryDetail/HistoryDetailContainer';
 import HomeContainer from 'screens/Home/HomeContainer';
+import SettingsContainer from 'screens/Settings/SettingsContainer';
+import TransferDetailContainer from 'screens/TransferDetail/TransferDetailContainer';
 
 export type RootStack = {
   Tabs: undefined;
   HistoryDetail: { deviceUuid: string };
+  TransferDetail: { id: string };
 };
 
 const Stack = createNativeStackNavigator<RootStack>();
@@ -32,6 +35,10 @@ function HistoryIcon({ color, size }: { color: string; size: number }) {
   return <Ionicons name="time" color={color} size={size} />;
 }
 
+function SettingsIcon({ color, size }: { color: string; size: number }) {
+  return <Ionicons name="settings" color={color} size={size} />;
+}
+
 function Tabs() {
   return (
     <Tab.Navigator tabBar={renderTabBar} screenOptions={{ headerShown: false }}>
@@ -45,6 +52,11 @@ function Tabs() {
         component={HistoryContainer}
         options={{ tabBarIcon: HistoryIcon }}
       />
+      <Tab.Screen
+        name="Settings"
+        component={SettingsContainer}
+        options={{ tabBarIcon: SettingsIcon }}
+      />
     </Tab.Navigator>
   );
 }
@@ -55,6 +67,10 @@ export default function Navigation() {
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Tabs" component={Tabs} />
         <Stack.Screen name="HistoryDetail" component={HistoryDetailContainer} />
+        <Stack.Screen
+          name="TransferDetail"
+          component={TransferDetailContainer}
+        />
       </Stack.Navigator>
     </NavigationContainer>
   );
