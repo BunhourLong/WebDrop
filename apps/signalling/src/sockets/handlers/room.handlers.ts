@@ -24,7 +24,8 @@ export function registerRoomHandlers(io: AppServer, socket: AppSocket): void {
       const result = roomService.joinRoom({
         roomKey: roomService.networkKey(
           socket.handshake.address,
-          String(socket.handshake.headers['x-forwarded-for'] ?? ''),
+          socket.handshake.headers,
+          { connection: socket.id },
         ),
         peerId: socket.data.peerId,
         deviceUuid: input.deviceUuid,

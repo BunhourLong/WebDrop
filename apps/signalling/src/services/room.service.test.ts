@@ -18,7 +18,7 @@ const code = (c: string) => (e: unknown) =>
   e instanceof rooms.RoomError && e.code === c;
 
 test('networkKey: one key per public IPv4, per IPv6 /64, one for LANs', () => {
-  const key = (ip: string) => rooms.networkKey(ip, '', 0);
+  const key = (ip: string) => rooms.networkKey(ip, {}, { hops: 0 });
 
   assert.equal(key('203.0.113.7'), key('::ffff:203.0.113.7'));
   assert.notEqual(key('203.0.113.7'), key('203.0.113.8'));
@@ -38,15 +38,22 @@ test('networkKey trusts X-Forwarded-For only through the proxy hops', () => {
   const direct = rooms.networkKey('198.51.100.1');
   const client = rooms.networkKey('203.0.113.7');
 
+  const xff = (value: string) => ({ 'x-forwarded-for': value });
   // hops 0: a forged header is ignored.
-  assert.equal(rooms.networkKey('198.51.100.1', '203.0.113.7', 0), direct);
+  assert.equal(
+    rooms.networkKey('198.51.100.1', xff('203.0.113.7'), { hops: 0 }),
+    direct,
+  );
   // hops 1: the entry our proxy appended wins; the forged first one doesn't.
   assert.equal(
-    rooms.networkKey('198.51.100.1', '6.6.6.6, 203.0.113.7', 1),
+    rooms.networkKey('198.51.100.1', xff('6.6.6.6, 203.0.113.7'), { hops: 1 }),
     client,
   );
   // Fewer entries than hops: fall back to the socket address.
-  assert.equal(rooms.networkKey('198.51.100.1', '203.0.113.7', 2), direct);
+  assert.equal(
+    rooms.networkKey('198.51.100.1', xff('203.0.113.7'), { hops: 2 }),
+    direct,
+  );
 });
 
 test('joinRoom creates the room on first join; rejoining is a no-op', () => {

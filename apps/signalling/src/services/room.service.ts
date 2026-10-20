@@ -20,6 +20,7 @@ import type {
   SocketErrorCode,
 } from '@shared/events';
 import { env } from '../config/env.js';
+import { logger } from '../utils/logger.js';
 import { store } from '../store/memory.store.js';
 
 export interface JoinRoomInput {
@@ -55,26 +56,76 @@ PRIVATE.addSubnet('fe80::', 10, 'ipv6');
 /** Per-process secret, so a room key can't be traced back to an IP. */
 const KEY_SECRET = randomBytes(32);
 
+/** Headers a reverse proxy adds; any of them means "not a direct client". */
+const PROXY_HEADERS = [
+  'x-forwarded-for',
+  'forwarded',
+  'cf-connecting-ip',
+  'true-client-ip',
+  'x-real-ip',
+];
+
+export type ConnectionHeaders = Record<string, string | string[] | undefined>;
+
+const header = (headers: ConnectionHeaders, name: string) => {
+  const value = headers[name];
+  return (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
+};
+
+let warnedMisconfigured = false;
+
 /**
  * The room key for a connection: devices behind the same public IPv4, or in
- * the same IPv6 /64, share a room. X-Forwarded-For is read only through
- * `hops` trusted proxies; the entries before those are client-controlled.
+ * the same IPv6 /64, share a room; that is "the same Wi-Fi" as the server
+ * can see it. The client IP comes from, in order: `ipHeader` (one the edge
+ * proxy overwrites, never the client), X-Forwarded-For through `hops`
+ * trusted proxies (earlier entries are client-controlled), the socket.
+ *
+ * Fails closed: if the connection came through a proxy yet the IP found is
+ * private, that is the proxy's own address (the setup is wrong), and using
+ * it would put every user in one room. The connection gets a room of its own
+ * instead (one per connection, so a repeated join is still a no-op), and the
+ * server says which setting to fix. A server on the LAN
+ * itself (no proxy headers) puts its private clients in one room.
  */
 export function networkKey(
   address: string,
-  forwardedFor = '',
-  hops = env.TRUST_PROXY_HOPS,
+  headers: ConnectionHeaders = {},
+  {
+    hops = env.TRUST_PROXY_HOPS,
+    ipHeader = env.CLIENT_IP_HEADER,
+    /** The socket id: an isolated room stays the same for one connection. */
+    connection = randomBytes(16).toString('hex'),
+  } = {},
 ): RoomId {
-  const forwarded = forwardedFor
+  const forwarded = (header(headers, 'x-forwarded-for') ?? '')
     .split(',')
     .map((ip) => ip.trim())
     .filter(Boolean);
-  const ip = ((hops > 0 && forwarded.at(-hops)) || address).replace(
-    /^::ffff:(?=\d+\.)/i,
-    '',
-  );
+  const raw =
+    (ipHeader && header(headers, ipHeader)) ||
+    (hops > 0 && forwarded.at(-hops)) ||
+    address;
+  const ip = raw.replace(/^::ffff:(?=\d+\.)/i, '');
   const version = isIP(ip);
-  const network = PRIVATE.check(ip, version === 6 ? 'ipv6' : 'ipv4')
+  const isPrivate = PRIVATE.check(ip, version === 6 ? 'ipv6' : 'ipv4');
+  const proxied = PROXY_HEADERS.some((name) => header(headers, name));
+
+  if (isPrivate && proxied) {
+    if (!warnedMisconfigured) {
+      warnedMisconfigured = true;
+      logger.warn(
+        'Clients reach the server through a proxy, but their IP is not ' +
+          'configured, so each device is kept in a room of its own. Set ' +
+          'CLIENT_IP_HEADER (cf-connecting-ip on Render) or TRUST_PROXY_HOPS.',
+      );
+    }
+    return createHmac('sha256', KEY_SECRET)
+      .update(`isolated:${connection}`)
+      .digest('base64url');
+  }
+
+  const network = isPrivate
     ? 'lan'
     : version === 6
       ? ipv6Prefix(ip)
