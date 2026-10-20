@@ -37,6 +37,16 @@ const envSchema = z.object({
    * the header is ignored, since a client could forge it to pick a room.
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
+  /**
+   * A header the edge proxy overwrites with the visitor's IP, e.g.
+   * `cf-connecting-ip` behind Cloudflare (Render's onrender.com is). Read
+   * before X-Forwarded-For. Empty = not used.
+   */
+  CLIENT_IP_HEADER: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .default(''),
 });
 
 export type Env = z.infer<typeof envSchema>;
