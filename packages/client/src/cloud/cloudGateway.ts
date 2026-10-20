@@ -52,7 +52,10 @@ export interface CloudGateway {
    * sign-up write failed gets it on the next sign-in. Not in Table 19.
    */
   ensureUserAccount(): Promise<boolean>;
-  /** D4: one idempotent merge write; `createdAt` is always the local one. */
+  /**
+   * D4: one idempotent merge write; `createdAt` is always the local one.
+   * Then the account's `displayName` becomes the device label.
+   */
   upsertDevice(identity: DeviceIdentity): Promise<boolean>;
   /** D9 / D10: write-once, `uploadedAt` set by the server. */
   uploadTransfer(record: HistoryRecord): Promise<boolean>;
@@ -175,9 +178,11 @@ export function createCloudGateway({
 
     async upsertDevice(identity) {
       const data = deviceToFirestore(identity, ts);
-      return write('upsertDevice', uid =>
-        store.set(deviceDoc(uid, identity.deviceUuid), data, true),
-      );
+      return write('upsertDevice', async uid => {
+        await store.set(deviceDoc(uid, identity.deviceUuid), data, true);
+        // Separate write: the rules let an account update only displayName.
+        await store.set(userDoc(uid), { displayName: data.label }, true);
+      });
     },
 
     async uploadTransfer(record) {

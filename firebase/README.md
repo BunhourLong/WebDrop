@@ -60,7 +60,7 @@ and epoch milliseconds in the app; the shared mappers convert.
 |---|---|---|
 | doc id | string | `== request.auth.uid` |
 | email | string or null | `== request.auth.token.email`; null for an anonymous user (no email in the token) |
-| displayName | string or null | null, or 1–40 chars, no leading/trailing whitespace |
+| displayName | string or null | null, or 1–40 chars, no leading/trailing whitespace; the client sets it to the device label on start, sign-in and rename (null only until then) |
 | createdAt | timestamp | immutable |
 
 **`users/{uid}/devices/{deviceUuid}`** (DeviceIdentity)

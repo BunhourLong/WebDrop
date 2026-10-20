@@ -1,6 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Pairing, TransferView, TrustedPeers } from '@webdrop/client';
+import {
+  isEnded,
+  type Pairing,
+  type TransferView,
+  type TrustedPeers,
+} from '@webdrop/client';
 import type { Peer, PeerId, Pin } from '@webdrop/shared';
+import NotificationBell from '../../components/NotificationBell';
 import PairingPanel from '../../components/PairingPanel';
 import QueuedFiles from '../../components/QueuedFiles';
 import TransferList from '../../components/TransferList';
@@ -64,6 +70,9 @@ export default function HomeScreen({
     return () => window.removeEventListener('keydown', onKey);
   }, [pairing, firstOffer, declineOffer, onClosePairing]);
 
+  const labelOf = (id: string) =>
+    peers.find(p => p.id === id)?.label ?? 'Other device';
+
   const save = (e: FormEvent) => {
     e.preventDefault();
     const label = draft?.trim();
@@ -73,7 +82,16 @@ export default function HomeScreen({
 
   return (
     <main className="screen">
-      <h1 className="title">WebDrop</h1>
+      <header className="title-bar">
+        <h1 className="title">WebDrop</h1>
+        {transfer ? (
+          <NotificationBell
+            transfers={transfer.list.filter(isEnded)}
+            labelOf={labelOf}
+            onDismiss={transfer.onDismiss}
+          />
+        ) : null}
+      </header>
       {pairing ? (
         // §10.3: sheets slide up over the list — the Nearby list stays
         // visible behind, never lost.
@@ -100,14 +118,20 @@ export default function HomeScreen({
       {transfer ? (
         <TransferList
           transfers={transfer.list}
-          labelOf={id => peers.find(p => p.id === id)?.label ?? 'Other device'}
+          labelOf={labelOf}
           onAccept={transfer.onAccept}
           onDecline={transfer.onDecline}
           onCancel={transfer.onCancel}
-          onDismiss={transfer.onDismiss}
         />
       ) : null}
-      <section aria-labelledby="devices">
+      {!selfId ? (
+        // Until the server's first peer list: still connecting.
+        <div className="loading" role="status" aria-label="Finding devices">
+          <span className="spinner" aria-hidden="true" />
+          <p className="hint">Finding devices…</p>
+        </div>
+      ) : null}
+      <section aria-labelledby="devices" hidden={!selfId}>
         <div className="section-label section-title">
           <h2 id="devices">Devices on this network</h2>
           <span>{peers.length}</span>
