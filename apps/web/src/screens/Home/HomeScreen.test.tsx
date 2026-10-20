@@ -165,6 +165,14 @@ test('sender sees the PIN and a countdown, and can cancel', () => {
   expect(onClosePairing).toHaveBeenCalledWith('other');
 });
 
+test('tapping the backdrop closes the pairing sheet', () => {
+  const { onClosePairing } = renderHome({
+    pairing: { step: 'showing', peer: 'other', pin: '0420', expiresAt: 60_000 },
+  });
+  fireEvent.click(document.querySelector('.sheet-backdrop')!);
+  expect(onClosePairing).toHaveBeenCalledWith('other');
+});
+
 test('receiver types the PIN into 4 boxes; the 4th digit sends it', () => {
   const pairing: Pairing = { step: 'entering', peer: 'other', attemptsLeft: 3 };
   const { onRedeemPin, onClosePairing } = renderHome({ pairing });
@@ -231,7 +239,6 @@ test('Escape closes the pairing sheet and declines offers', () => {
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(onClosePairing).toHaveBeenCalledWith('other');
   cleanup();
-
   const transfer = { ...transferControls(), list: [] };
   const offer: TransferView = {
     id: 'offer-1',

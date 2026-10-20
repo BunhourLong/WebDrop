@@ -73,7 +73,11 @@ export default function HomeScreen({
         // §10.3: sheets slide up over the list — the Nearby list stays
         // visible behind, never lost.
         <div className="sheet-layer">
-          <div className="sheet-backdrop" />
+          <div
+            className="sheet-backdrop"
+            aria-hidden="true"
+            onClick={() => onClosePairing(pairing.peer)}
+          />
           <div className="sheet">
             <PairingPanel
               key={pairing.peer} // a new peer starts with an empty PIN field

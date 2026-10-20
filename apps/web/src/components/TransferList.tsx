@@ -82,7 +82,12 @@ function OfferSheet({
 }) {
   return (
     <div className="sheet-layer">
-      <div className="sheet-backdrop" />
+      {/* Tapping outside is Esc's twin: the safe exit — decline, not accept. */}
+      <div
+        className="sheet-backdrop"
+        aria-hidden="true"
+        onClick={() => offers.forEach(t => onDecline(t.id))}
+      />
       <div className="sheet" role="region" aria-labelledby="offers">
         <h2 id="offers" className="sheet-title">
           Incoming

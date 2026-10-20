@@ -63,6 +63,16 @@ test('an offer opens as a sheet: device, each file, expiry, one-tap answer', () 
   expect(onDecline).toHaveBeenCalledExactlyOnceWith('offer-1');
 });
 
+test('tapping the backdrop declines the offer, accepting nothing', () => {
+  const onAccept = vi.fn();
+  const onDecline = vi.fn();
+  renderList([offer], { onAccept, onDecline });
+
+  fireEvent.click(document.querySelector('.sheet-backdrop')!);
+  expect(onDecline).toHaveBeenCalledWith('offer-1');
+  expect(onAccept).not.toHaveBeenCalled();
+});
+
 test('no bare list while only offers are pending', () => {
   renderList([offer]);
   expect(screen.queryByRole('region', { name: 'Transfers' })).toBeNull();
