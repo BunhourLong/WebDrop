@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   pairingFailedText,
   useSecondsLeft,
@@ -22,6 +22,23 @@ export default function PairingPanel({
   onClose,
 }: Props) {
   const [pin, setPin] = useState('');
+  // §10.1: wrong-PIN feedback in place — the boxes shake when the server
+  // answers, which shows up here as the tries appearing or going down.
+  const [shake, setShake] = useState(false);
+  const triesNow = pairing.step === 'entering' ? pairing.attemptsLeft : undefined;
+  const lastTries = useRef(triesNow);
+
+  useEffect(() => {
+    const now = pairing.step === 'entering' ? pairing.attemptsLeft : undefined;
+    const wrong =
+      now !== undefined &&
+      (lastTries.current === undefined || now < lastTries.current);
+    lastTries.current = now;
+    if (!wrong) return;
+    setShake(true);
+    const timer = setTimeout(() => setShake(false), 350);
+    return () => clearTimeout(timer);
+  }, [pairing]);
 
   // The 4th digit sends it; the boxes clear for a retry if it was wrong.
   const type = (next: string) => {
@@ -38,7 +55,11 @@ export default function PairingPanel({
   );
 
   return (
-    <section className="pairing" aria-labelledby="pairing" aria-live="polite">
+    <section
+      className={shake ? 'pairing shake' : 'pairing'}
+      aria-labelledby="pairing"
+      aria-live="polite"
+    >
       {pairing.step === 'showing' ? (
         <>
           <h2 id="pairing">Pair with {label}</h2>

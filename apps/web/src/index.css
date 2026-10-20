@@ -39,12 +39,16 @@ button {
 }
 
 /* Press feedback, the web side of apps/app's PressableScale. */
-button:active:not(:disabled) {
+button:active:not(:disabled),
+a:active,
+label.file-pick:active {
   transform: scale(0.94);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  button {
+  button,
+  a,
+  label.file-pick {
     transition: none;
   }
 }
@@ -240,6 +244,92 @@ a.row[href]:hover .name {
 .row.dropping {
   background: #8a3b1f0d;
   box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Motion (§10.1: "wrong-PIN feedback in place") — every animation here
+   switches off for users who prefer reduced motion. */
+
+/* A running transfer's fill glides instead of stepping, with a sheen that
+   says bytes are moving. */
+.progress {
+  transition: width 0.25s ease-out;
+}
+
+.transfer-card:has(.progress) .progress {
+  position: relative;
+  overflow: hidden;
+}
+
+.transfer-card:has(.progress) .progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(247 243 236 / 0.45), transparent);
+  animation: sheen 1.2s linear infinite;
+}
+
+@keyframes sheen {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* The wrong PIN shakes the boxes (the component toggles .shake). */
+.pairing.shake .pin-boxes {
+  animation: shake 0.3s;
+}
+
+@keyframes shake {
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+.pin-box:not(:empty) {
+  animation: pop 0.15s ease-out;
+}
+
+@keyframes pop {
+  40% {
+    transform: scale(1.09);
+  }
+}
+
+/* A transfer appearing is an arrival; let it arrive. */
+.transfer {
+  animation: arrive 0.18s ease-out;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .pin-box:not(:empty),
+  .transfer,
+  .transfer-card:has(.progress) .progress::after {
+    animation: none;
+  }
 }
 
 .drop-tip {
