@@ -1,6 +1,7 @@
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Text, TextInput } from 'react-native';
 import type { Peer } from '@shared/events';
+import type { TransferView } from '@webdrop/client';
 import HomeScreen from './HomeScreen';
 
 type Props = Parameters<typeof HomeScreen>[0];
@@ -55,7 +56,7 @@ const texts = (tree: ReactTestRenderer.ReactTestRenderer) =>
 test('your own row is renamed, and the label is sent trimmed', async () => {
   const { tree, onRename } = await renderHome();
 
-  await press(tree, 'edit');
+  await press(tree, 'Edit');
   const input = tree.root.findByType(TextInput);
   expect(input.props.value).toBe('iPhone');
 
@@ -67,7 +68,7 @@ test('your own row is renamed, and the label is sent trimmed', async () => {
 
 test('other rows can be paired', async () => {
   const { tree, onPair } = await renderHome();
-  await press(tree, 'pair');
+  await press(tree, 'Pair');
   expect(onPair).toHaveBeenCalledWith('other');
 });
 
@@ -106,4 +107,109 @@ test('shows why a pairing ended', async () => {
     pairing: { step: 'failed', peer: 'other', reason: 'cancelled' },
   });
   expect(texts(tree)).toContain('Laptop cancelled.');
+});
+
+const transferView = (over: Partial<TransferView>): TransferView => ({
+  id: 't1',
+  peer: 'other',
+  direction: 'out',
+  files: [{ fileId: 'f1', name: 'photo.jpg', size: 2048, mime: 'image/jpeg' }],
+  totalBytes: 2048,
+  status: 'done',
+  percent: 100,
+  speed: 0,
+  ...over,
+});
+
+test('finished transfers live behind the bell, not on Home', async () => {
+  const onDismiss = jest.fn();
+  const transfer = {
+    list: [
+      transferView({}),
+      transferView({ id: 't2', status: 'declined' }),
+      transferView({ id: 't3', status: 'sending', percent: 40 }),
+    ],
+    onSend: jest.fn(),
+    onAccept: jest.fn(),
+    onDecline: jest.fn(),
+    onCancel: jest.fn(),
+    onDismiss,
+  };
+  const { tree } = await renderHome({ transfer });
+
+  // Home keeps the one in progress, not the two finished ones.
+  expect(texts(tree).some(t => t.includes('40%'))).toBe(true);
+  expect(texts(tree).some(t => t.includes('verified'))).toBe(false);
+
+  const byLabel = (label: string) =>
+    tree.root.findAll(
+      n => n.props.accessibilityLabel === label && n.props.onPress,
+    )[0];
+  const bell = byLabel('Notifications, 2 finished transfers');
+  expect(texts(tree)).toContain('2'); // the badge
+  await act(() => bell.props.onPress());
+  expect(texts(tree)).toContain('Notifications');
+  expect(texts(tree).some(t => t.includes('Sent and verified'))).toBe(true);
+
+  await act(() => byLabel('Clear to laptop, photo.jpg').props.onPress());
+  expect(onDismiss).toHaveBeenCalledWith('t1');
+  await act(() => byLabel('Clear all 2 notifications').props.onPress());
+  expect(onDismiss).toHaveBeenCalledWith('t2');
+});
+
+test('a trusted device has the Trusted badge beside its name; you never do', async () => {
+  const twoDevices: Peer[] = [
+    { ...peer, deviceUuid: 'u-me', id: 'me', label: 'iPhone', platform: 'ios' },
+    {
+      ...peer,
+      deviceUuid: 'u-laptop',
+      id: 'other',
+      label: 'Laptop',
+      platform: 'macos',
+    },
+  ];
+  const entry = {
+    label: 'x',
+    platform: 'ios' as const,
+    pairedAt: 0,
+    lastUsedAt: 0,
+  };
+  const { tree } = await renderHome({
+    peers: twoDevices,
+    trusted: { 'u-laptop': entry, 'u-me': entry },
+  });
+  expect(texts(tree).filter(t => t === 'Trusted')).toHaveLength(1);
+  expect(texts(tree).some(t => t.includes('· trusted'))).toBe(false);
+});
+
+test('before the first device list it shows it is looking, not "0 devices"', async () => {
+  const { tree } = await renderHome({ peers: [], selfId: undefined });
+  expect(texts(tree)).toContain('Looking for devices on this Wi-Fi…');
+  // The section heading hides its count while loading.
+  expect(texts(tree)).not.toContain('0');
+
+  await act(() =>
+    tree.update(
+      <HomeScreen
+        peers={peers}
+        selfId="me"
+        trusted={{}}
+        onRename={jest.fn()}
+        onPair={jest.fn()}
+        onRedeemPin={jest.fn()}
+        onClosePairing={jest.fn()}
+      />,
+    ),
+  );
+  expect(texts(tree)).not.toContain('Looking for devices on this Wi-Fi…');
+});
+
+test('a failed connection shows the error instead of loading forever', async () => {
+  const { tree } = await renderHome({
+    peers: [],
+    selfId: undefined,
+    error: 'Could not reach the server',
+  });
+  expect(texts(tree)).not.toContain('Looking for devices on this Wi-Fi…');
+  expect(texts(tree)).toContain('Could not reach the server');
 });

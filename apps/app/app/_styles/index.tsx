@@ -93,13 +93,14 @@ export const hairline = StyleSheet.hairlineWidth;
 
 export const fontSize = {
   /* Instrument Sans */
-  caption: 11,
-  meta: 11.5,
-  small: 12.5,
-  body: 14,
-  bodyLg: 14.5,
+  // Floors per Apple's HIG: nothing under 12, secondary text ~13.5+.
+  caption: 12,
+  meta: 13.5,
+  small: 14,
+  body: 16,
+  bodyLg: 17,
   /* Newsreader */
-  glyph: 13, // italic micro label
+  glyph: 14, // italic micro label
   name: 18, // list line
   nameLg: 19,
   sheetTitle: 24,
@@ -247,7 +248,15 @@ const _styles = StyleSheet.create({
   },
 
   /* ── header (screen title block) ───────────────────────────────────── */
-  header: { paddingTop: 18, paddingHorizontal: spacing.xl, paddingBottom: 14 },
+  header: {
+    paddingTop: 18,
+    paddingHorizontal: spacing.xl,
+    paddingBottom: 4,
+    // Room for a 48pt header button (Home's bell) on every screen, so each
+    // screen's first section starts at the same height.
+    minHeight: 18 + layout.touchTarget + 4,
+    justifyContent: 'center',
+  },
   headerBack: {
     fontFamily: InstrumentSans,
     fontSize: fontSize.small,
@@ -293,8 +302,9 @@ const _styles = StyleSheet.create({
     color: colors.mute,
   },
   textFiles: {
+    // A section's count (SectionHeader): bigger than its label, not a title.
     fontFamily: InstrumentSans,
-    fontSize: fontSize.sheetTitle,
+    fontSize: fontSize.bodyLg,
     letterSpacing: letterSpacing.label,
     textTransform: 'uppercase',
     color: colors.mute,
@@ -330,7 +340,7 @@ const _styles = StyleSheet.create({
   textHint: {
     // italic serif helper line under a list
     fontFamily: NewsreaderItalic,
-    fontSize: 14,
+    fontSize: 15,
     color: colors.mute,
     paddingHorizontal: spacing.xl,
     paddingVertical: 14,
@@ -345,13 +355,102 @@ const _styles = StyleSheet.create({
   },
   textAccent: { color: colors.accent },
   textOk: { color: colors.ok },
+  // A full-size tap area for small text buttons (Clear, the bell).
+  touchTarget: {
+    minWidth: layout.touchTarget,
+    minHeight: layout.touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  // Home before the first device list (components/FindingDevices).
+  finding: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xl,
+  },
+  findingRadar: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  findingRing: {
+    position: 'absolute',
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: colors.accent,
+  },
+  findingDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.accent,
+  },
+  findingText: {
+    fontFamily: NewsreaderItalic,
+    fontSize: 16,
+    color: colors.ink,
+  },
+  // A device's meta line: platform glyph, "macOS · Browser", Trusted badge.
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  badge: {
+    marginLeft: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentSoft,
+  },
+  badgeText: {
+    fontFamily: InstrumentSansSemiBold,
+    fontSize: 9.5,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    color: colors.accent,
+  },
+  // The count on the bell: unread finished transfers.
+  bellBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadgeText: {
+    fontFamily: InstrumentSansSemiBold,
+    fontSize: 11,
+    color: colors.onAccent,
+  },
   textMute: { color: colors.mute },
   textInk: { color: colors.ink },
   textCenter: { textAlign: 'center' },
-  textLink: {
-    fontFamily: InstrumentSans,
-    fontSize: 12,
+  // Row actions (components/ActionButton): the original underlined text
+  // links, at a readable size; the slop still makes a 48pt touch area.
+  action: {
+    minHeight: 36,
+    justifyContent: 'center',
+    marginLeft: 'auto',
+    flexShrink: 0,
+  },
+  actionText: {
+    fontFamily: InstrumentSansMedium,
+    fontSize: 15,
     color: colors.accent,
+    // A border, not textDecorationLine: it can sit a little below the text.
+    paddingBottom: 3,
     borderBottomWidth: 1,
     borderBottomColor: colors.accent,
   },
@@ -360,10 +459,10 @@ const _styles = StyleSheet.create({
   sectionLabel: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: spacing.lg,
+    alignItems: 'baseline',
+    paddingTop: spacing.md,
     paddingHorizontal: spacing.xl,
-    paddingBottom: 6,
+    paddingBottom: spacing.sm,
   },
 
   /* ── "You" line under the title ────────────────────────────────────── */
@@ -387,7 +486,7 @@ const _styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    paddingVertical: 14,
+    paddingVertical: spacing.lg,
     paddingHorizontal: spacing.xl,
     borderTopWidth: hairline,
     borderTopColor: colors.hairline,
@@ -410,6 +509,55 @@ const _styles = StyleSheet.create({
     borderTopWidth: hairline,
     borderTopColor: colors.hairline,
   },
+  // Toast: a dark pill over the top of the screen (components/Toast).
+  toast: {
+    position: 'absolute',
+    alignSelf: 'center',
+    maxWidth: '88%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: 10,
+    paddingLeft: 10,
+    paddingRight: spacing.xl,
+    borderRadius: radius.pill,
+    backgroundColor: colors.ink,
+    // Lifts it off the list it floats over.
+    shadowColor: colors.ink,
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  toastTick: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: colors.ok,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toastTickError: { backgroundColor: colors.accent },
+  // Declined / cancelled / unanswered: not good, not broken.
+  badgeNeutral: { backgroundColor: colors.paper2 },
+  toastText: {
+    fontFamily: InstrumentSansMedium,
+    fontSize: 14,
+    color: colors.onInk,
+  },
+  // Queued files hang under their device: an accent rule ties them to it.
+  queue: {
+    marginLeft: spacing.xl,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.accent,
+    marginBottom: spacing.md,
+  },
+  queueHead: {
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+    paddingHorizontal: spacing.xl,
+  },
+  queueSend: { marginTop: spacing.md, marginBottom: 0 },
   fileRemove: {
     marginLeft: 'auto',
     fontSize: 18,
@@ -451,7 +599,7 @@ const _styles = StyleSheet.create({
   historyTime: {
     marginLeft: 'auto',
     fontFamily: NewsreaderItalic,
-    fontSize: 13,
+    fontSize: 14,
     color: colors.mute,
   },
 

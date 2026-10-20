@@ -1,6 +1,7 @@
 import { FlatList, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransferEntry } from '@webdrop/client';
+import SectionHeader from 'components/SectionHeader';
 import _styles from '@styles';
 import HistoryRow from 'components/HistoryRow';
 import PressableScale from 'components/PressableScale';
@@ -33,10 +34,7 @@ export default function HistoryDetailScreen({
           <Text style={_styles.textMeta}>{entries[0].platform}</Text>
         ) : null}
       </View>
-      <View style={_styles.sectionLabel}>
-        <Text style={_styles.textLabel}>Transfers</Text>
-        <Text style={_styles.textLabel}>{entries.length}</Text>
-      </View>
+      <SectionHeader title="Transfers" count={entries.length} />
       <FlatList
         data={entries}
         renderItem={({ item, index }) => (

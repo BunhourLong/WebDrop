@@ -5,7 +5,9 @@ import {
   useSecondsLeft,
   type TransferView,
 } from '@webdrop/client';
+import SectionHeader from './SectionHeader';
 import _styles from '@styles';
+import ActionButton from './ActionButton';
 import PressableScale from './PressableScale';
 
 type Props = {
@@ -14,16 +16,6 @@ type Props = {
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onCancel: (id: string) => void;
-  onDismiss: (id: string) => void;
-};
-
-const OUTCOME: Record<string, string> = {
-  done: 'Done',
-  cancelled: 'Cancelled',
-  declined: 'Declined',
-  expired: 'Not answered in time',
-  // REQ-21: a hash mismatch discards the whole transfer.
-  HASH_MISMATCH: '✗ damaged, discarded',
 };
 
 const running = (t: TransferView) =>
@@ -54,15 +46,8 @@ const currentFile = (t: TransferView): string | undefined => {
   return t.files[t.files.length - 1]?.name;
 };
 
-const link = (text: string, onPress: () => void, accent = false) => (
-  <PressableScale
-    style={_styles.listRowTrailing}
-    onPress={onPress}
-    haptic="impactLight"
-    accessibilityRole="button"
-  >
-    <Text style={[_styles.textLink, !accent && _styles.textMute]}>{text}</Text>
-  </PressableScale>
+const link = (text: string, onPress: () => void, label?: string) => (
+  <ActionButton label={text} onPress={onPress} accessibilityLabel={label} />
 );
 
 /** The incoming offer as a bottom sheet: device, each file with its size, the
@@ -159,18 +144,18 @@ function OfferCard({
   );
 }
 
-/** Incoming offers to answer as a sheet; every other transfer's progress or
- * outcome stays in the list, so the Nearby list is never lost. */
+/** Incoming offers to answer as a sheet; transfers waiting or in progress
+ * stay in the list, so the Nearby list is never lost. */
 export default function TransferList({
   transfers,
   labelOf,
   onAccept,
   onDecline,
   onCancel,
-  onDismiss,
 }: Props) {
   const offers = transfers.filter(t => t.status === 'offered');
-  const rest = transfers.filter(t => t.status !== 'offered');
+  // Finished ones live in the notifications sheet (the bell), not on Home.
+  const rest = transfers.filter(t => t.status !== 'offered' && !isEnded(t));
 
   return (
     <>
@@ -184,10 +169,7 @@ export default function TransferList({
       ) : null}
       {rest.length ? (
         <>
-          <View style={_styles.sectionLabel}>
-            <Text style={_styles.textLabel}>Transfers</Text>
-            <Text style={_styles.textLabel}>{rest.length}</Text>
-          </View>
+          <SectionHeader title="Transfers" count={rest.length} />
           {rest.map((t, i) => {
             const who = labelOf(t.peer);
             const title = t.direction === 'out' ? `To ${who}` : `From ${who}`;
@@ -224,32 +206,11 @@ export default function TransferList({
                       />
                     </View>
                   </View>
-                  {link('cancel', () => onCancel(t.id))}
-                </View>
-              );
-            }
-            if (isEnded(t)) {
-              return (
-                <View key={t.id} style={rowStyle}>
-                  <View style={_styles.listRowBody}>
-                    <Text style={_styles.textName}>{title}</Text>
-                    <Text style={_styles.textMeta}>
-                      {what} · {size} ·{' '}
-                      {t.status === 'done'
-                        ? `✓ ${
-                            t.direction === 'in' ? 'received' : 'sent'
-                          } and verified`
-                        : OUTCOME[t.status] ?? `Failed (${t.status})`}
-                    </Text>
-                    {t.files.length > 1
-                      ? t.files.map(f => (
-                          <Text key={f.name} style={_styles.textMeta}>
-                            {t.status === 'done' ? '✓' : '✗'} {f.name}
-                          </Text>
-                        ))
-                      : null}
-                  </View>
-                  {link('clear', () => onDismiss(t.id))}
+                  {link(
+                    'Cancel',
+                    () => onCancel(t.id),
+                    `Cancel transfer ${title.toLowerCase()}`,
+                  )}
                 </View>
               );
             }
@@ -262,7 +223,11 @@ export default function TransferList({
                     {what} · {size} · waiting for {who} to accept
                   </Text>
                 </View>
-                {link('cancel', () => onCancel(t.id))}
+                {link(
+                  'Cancel',
+                  () => onCancel(t.id),
+                  `Cancel transfer ${title.toLowerCase()}`,
+                )}
               </View>
             );
           })}
