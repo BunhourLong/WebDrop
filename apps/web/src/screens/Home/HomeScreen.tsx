@@ -55,16 +55,23 @@ export default function HomeScreen({
     <main className="screen">
       <h1 className="title">WebDrop</h1>
       {pairing ? (
-        <PairingPanel
-          key={pairing.peer} // a new peer starts with an empty PIN field
-          pairing={pairing}
-          // The peer may already be gone (`left`).
-          label={
-            peers.find(p => p.id === pairing.peer)?.label ?? 'Other device'
-          }
-          onRedeemPin={onRedeemPin}
-          onClose={() => onClosePairing(pairing.peer)}
-        />
+        // §10.3: sheets slide up over the list — the Nearby list stays
+        // visible behind, never lost.
+        <div className="sheet-layer">
+          <div className="sheet-backdrop" />
+          <div className="sheet">
+            <PairingPanel
+              key={pairing.peer} // a new peer starts with an empty PIN field
+              pairing={pairing}
+              // The peer may already be gone (`left`).
+              label={
+                peers.find(p => p.id === pairing.peer)?.label ?? 'Other device'
+              }
+              onRedeemPin={onRedeemPin}
+              onClose={() => onClosePairing(pairing.peer)}
+            />
+          </div>
+        </div>
       ) : null}
       {transfer ? (
         <TransferList

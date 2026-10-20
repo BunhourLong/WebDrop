@@ -32,6 +32,8 @@ export type TransferView = {
   percent: number;
   /** Bytes per second. */
   speed: number;
+  /** When an offered transfer goes away on its own (the offer sheet's countdown). */
+  expiresAt?: number;
 };
 
 export type TransferOptions = {
@@ -208,6 +210,7 @@ export function useTransfers(
           status: 'offered',
           percent: 0,
           speed: 0,
+          expiresAt: offer.expiresAt,
         },
         ...list,
       ]);
@@ -249,6 +252,7 @@ export function useTransfers(
           status: 'waiting',
           percent: 0,
           speed: 0,
+          expiresAt: offer.expiresAt,
         },
         ...list,
       ]);
