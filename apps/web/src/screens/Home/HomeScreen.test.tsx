@@ -195,6 +195,35 @@ test('receiver types the PIN into 4 boxes; the 4th digit sends it', () => {
   expect(onClosePairing).toHaveBeenCalledWith('other');
 });
 
+test('a wrong PIN shakes the boxes, then it stops', () => {
+  vi.useFakeTimers();
+  const props = {
+    peers,
+    selfId: 'me',
+    trusted: {},
+    onRename: vi.fn(),
+    onPair: vi.fn(),
+    onRedeemPin: vi.fn(),
+    onClosePairing: vi.fn(),
+  };
+  const { rerender } = render(
+    <HomeScreen {...props} pairing={{ step: 'entering', peer: 'other' }} />,
+  );
+  expect(panel().className).not.toContain('shake');
+
+  // The server answers a wrong code: tries appear — the boxes shake.
+  rerender(
+    <HomeScreen
+      {...props}
+      pairing={{ step: 'entering', peer: 'other', attemptsLeft: 4 }}
+    />,
+  );
+  expect(panel().className).toContain('shake');
+  act(() => vi.advanceTimersByTime(400));
+  expect(panel().className).not.toContain('shake');
+  vi.useRealTimers();
+});
+
 test('shows the outcome, even after the peer left', () => {
   renderHome({ pairing: { step: 'paired', peer: 'other' } });
   expect(panel().textContent).toContain('Paired with Pixel');
