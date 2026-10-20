@@ -39,7 +39,6 @@ const renderList = (
       onAccept={vi.fn()}
       onDecline={vi.fn()}
       onCancel={vi.fn()}
-      onDismiss={vi.fn()}
       {...handlers}
     />,
   );
@@ -78,7 +77,7 @@ test('no bare list while only offers are pending', () => {
   expect(screen.queryByRole('region', { name: 'Transfers' })).toBeNull();
 });
 
-test('progress and outcomes stay in the list, never in a sheet', () => {
+test('progress stays in the list, never in a sheet; outcomes leave it', () => {
   renderList([
     view({ id: 't2', status: 'receiving', percent: 40, speed: 100 }),
     view({ id: 't3', status: 'done', percent: 100 }),
@@ -90,19 +89,9 @@ test('progress and outcomes stay in the list, never in a sheet', () => {
   expect(list.textContent).toContain('161 B of 403 B');
   expect(list.textContent).toContain('–2s left');
   expect(list.textContent).toContain('b.pdf');
-  // Figure 29f: the result carries per-file verification marks.
-  expect(list.textContent).toContain('✓ received and verified');
-  expect(list.textContent).toContain('✓ a.txt');
-  expect(list.textContent).toContain('✓ b.pdf');
+  // Ended transfers are in the NotificationBell.
+  expect(list.textContent).not.toContain('verified');
   expect(list.querySelectorAll('.sheet')).toHaveLength(0);
-});
-
-test('a hash mismatch shows the files as damaged and discarded', () => {
-  renderList([view({ id: 't4', status: 'HASH_MISMATCH', percent: 100 })]);
-  const list = screen.getByRole('region', { name: 'Transfers' });
-  expect(list.textContent).toContain('✗ damaged, discarded');
-  expect(list.textContent).toContain('✗ a.txt');
-  expect(list.textContent).not.toContain('✓');
 });
 
 test('a running offer and a finished transfer split between sheet and list', () => {

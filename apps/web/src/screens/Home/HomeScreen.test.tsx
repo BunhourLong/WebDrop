@@ -10,6 +10,9 @@ import type { Pairing, TransferView } from '@webdrop/client';
 import type { Peer } from '@webdrop/shared';
 import HomeScreen from './HomeScreen';
 
+// jsdom has no canvas for the celebration to paint on.
+vi.mock('canvas-confetti', () => ({ default: vi.fn() }));
+
 afterEach(cleanup);
 
 const peer = { deviceUuid: '', joinedAt: 0 };
@@ -87,6 +90,19 @@ test('nothing is editable before the join lands', () => {
   renderHome({ selfId: undefined });
   expect(screen.queryAllByRole('button')).toHaveLength(0);
   expect(screen.queryByText(/\(you\)/)).toBeNull();
+});
+
+test('a spinner stands in for the devices until the join lands', () => {
+  renderHome({ selfId: undefined });
+  expect(
+    screen.getByRole('status', { name: 'Finding devices' }).textContent,
+  ).toContain('Finding devices');
+  expect(screen.queryByRole('region', { name: /Devices/ })).toBeNull();
+  cleanup();
+
+  renderHome();
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('region', { name: /Devices/ })).toBeTruthy();
 });
 
 test('edit opens a focused field with the current name and stays open', () => {
@@ -289,6 +305,39 @@ const transferControls = () => ({
   onDecline: vi.fn(),
   onCancel: vi.fn(),
   onDismiss: vi.fn(),
+});
+
+test('a finished transfer moves from the list into the bell', () => {
+  const transfer = transferControls();
+  const view = (id: string, status: TransferView['status']): TransferView => ({
+    id,
+    peer: 'other',
+    direction: 'out',
+    files: [{ name: `${id}.txt`, size: 3, fileId: id, mime: 'text/plain' }],
+    totalBytes: 3,
+    status,
+    percent: status === 'done' ? 100 : 50,
+    speed: 0,
+  });
+  renderHome({
+    transfer: {
+      ...transfer,
+      list: [view('t1', 'done'), view('t2', 'sending')],
+    },
+  });
+  // The running one keeps its cancel on Home; the finished one is only in
+  // the bell.
+  const list = screen.getByRole('region', { name: 'Transfers' });
+  expect(list.textContent).toContain('To Pixel');
+  expect(list.textContent).not.toContain('t1.txt');
+
+  const bell = screen.getByRole('button', { name: 'Notifications (1)' });
+  fireEvent.click(bell);
+  const menu = screen.getByRole('region', { name: 'Notifications' });
+  expect(menu.textContent).toContain('t1.txt');
+  expect(menu.textContent).not.toContain('t2.txt');
+  fireEvent.click(screen.getByRole('button', { name: 'clear' }));
+  expect(transfer.onDismiss).toHaveBeenCalledExactlyOnceWith('t1');
 });
 
 test('files dropped on a trusted row wait until send (C1)', () => {

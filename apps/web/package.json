@@ -17,6 +17,7 @@
     "@webdrop/shared": "*",
     "canvas-confetti": "^1.9.4",
     "firebase": "^12.19.0",
+    "ionicons": "^8.1.0",
     "react": "19.2.3",
     "react-dom": "19.2.3"
   },

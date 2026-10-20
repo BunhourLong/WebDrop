@@ -13,16 +13,6 @@ type Props = {
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onCancel: (id: string) => void;
-  onDismiss: (id: string) => void;
-};
-
-const OUTCOME: Record<string, string> = {
-  done: 'Done',
-  cancelled: 'Cancelled',
-  declined: 'Declined',
-  expired: 'Not answered in time',
-  // REQ-21: a hash mismatch discards the whole transfer.
-  HASH_MISMATCH: '✗ damaged, discarded',
 };
 
 /** UC-10's happy ending gets one burst, in the app's palette. Off when the
@@ -163,18 +153,18 @@ function OfferCard({
   );
 }
 
-/** Incoming offers to answer as sheets; every other transfer's progress or
- * outcome stays in the list, so the Nearby list is never lost (§10.3). */
+/** Incoming offers to answer as sheets; running and waiting transfers stay
+ * in the list, so the Nearby list is never lost (§10.3). Ended ones are in
+ * the NotificationBell. */
 export default function TransferList({
   transfers,
   labelOf,
   onAccept,
   onDecline,
   onCancel,
-  onDismiss,
 }: Props) {
   const offers = transfers.filter(t => t.status === 'offered');
-  const rest = transfers.filter(t => t.status !== 'offered');
+  const rest = transfers.filter(t => t.status !== 'offered' && !isEnded(t));
 
   // One burst per transfer, the moment it lands verified.
   const celebrated = useRef(new Set<string>());
@@ -243,37 +233,6 @@ export default function TransferList({
                         onClick={() => onCancel(t.id)}
                       >
                         cancel
-                      </button>
-                    </div>
-                  ) : isEnded(t) ? (
-                    // Figure 29f: the result, with each file's verification.
-                    <div className="row">
-                      <div className="row-body">
-                        <p className="name">
-                          {t.direction === 'out' ? `To ${who}` : `From ${who}`}
-                        </p>
-                        <p className="meta">
-                          {what} · {size} ·{' '}
-                          {t.status === 'done'
-                            ? `✓ ${t.direction === 'in' ? 'received' : 'sent'} and verified`
-                            : (OUTCOME[t.status] ?? `Failed (${t.status})`)}
-                        </p>
-                        {t.files.length > 1 ? (
-                          <ul className="offer-files">
-                            {t.files.map(f => (
-                              <li key={f.name}>
-                                {t.status === 'done' ? '✓' : '✗'} {f.name}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </div>
-                      <button
-                        type="button"
-                        className="link"
-                        onClick={() => onDismiss(t.id)}
-                      >
-                        clear
                       </button>
                     </div>
                   ) : (

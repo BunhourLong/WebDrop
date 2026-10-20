@@ -91,10 +91,23 @@ describe('upsertDevice (D4)', () => {
   it('is one merge write with the local createdAt', async () => {
     const device = sampleDevice();
     expect(await gateway().upsertDevice(device)).toBe(true);
-    expect(store.calls).toEqual([`set ${deviceDoc('alice', DEVICE_UUID)}`]);
+    expect(store.calls).toEqual([
+      `set ${deviceDoc('alice', DEVICE_UUID)}`,
+      `set ${userDoc('alice')}`,
+    ]);
     expect(store.docs.get(deviceDoc('alice', DEVICE_UUID))).toMatchObject({
       label: device.label,
       createdAt: fakeAdapter.fromMillis(device.createdAt),
+    });
+  });
+
+  it("sets the account's displayName to the device label", async () => {
+    const g = gateway();
+    await g.ensureUserAccount();
+    await g.upsertDevice({ ...sampleDevice(), label: 'Pixel 8' });
+    expect(store.docs.get(userDoc('alice'))).toMatchObject({
+      email: ALICE.email,
+      displayName: 'Pixel 8',
     });
   });
 
