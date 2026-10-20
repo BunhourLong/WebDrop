@@ -32,6 +32,8 @@ export type TransferView = {
   percent: number;
   /** Bytes per second. */
   speed: number;
+  /** When an offered transfer goes away on its own (the offer sheet's countdown). */
+  expiresAt?: number;
 };
 
 export type TransferOptions = {
@@ -208,6 +210,7 @@ export function useTransfers(
           status: 'offered',
           percent: 0,
           speed: 0,
+          expiresAt: offer.expiresAt,
         },
         ...list,
       ]);
@@ -249,6 +252,7 @@ export function useTransfers(
           status: 'waiting',
           percent: 0,
           speed: 0,
+          expiresAt: offer.expiresAt,
         },
         ...list,
       ]);
@@ -282,6 +286,21 @@ export function useTransfers(
     },
     [update, log],
   );
+
+  // An offer nobody answered expires on its own: the sheet's countdown
+  // reaches 0 and the transfer leaves as `expired`, like on the sender.
+  useEffect(() => {
+    if (!transfers.some(t => t.status === 'offered')) return;
+    const timer = setInterval(() => {
+      for (const t of transfers)
+        if (t.status === 'offered' && t.expiresAt && Date.now() > t.expiresAt) {
+          incoming.current.delete(t.id);
+          log(t.id, 'expired');
+          update(t.id, { status: 'expired' });
+        }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [transfers, log, update]);
 
   const cancel = useCallback((id: string) => cancels.current.get(id)?.(), []);
 

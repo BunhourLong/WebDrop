@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { Pairing, TransferView, TrustedPeers } from '@webdrop/client';
 import type { Peer, PeerId, Pin } from '@webdrop/shared';
 import PairingPanel from '../../components/PairingPanel';
@@ -41,6 +41,23 @@ export default function HomeScreen({
 }: Props) {
   // The label being typed for your own row; undefined when not editing.
   const [draft, setDraft] = useState<string>();
+  // The peer a dragged file hovers over, for the row's drop highlight.
+  const [dropPeer, setDropPeer] = useState<PeerId>();
+
+  // §10.3's sheets answer Esc too: a pairing cancels/declines, an offer
+  // declines (never accepts — Esc is always the safe exit).
+  const firstOffer = transfer?.list.find(t => t.status === 'offered');
+  const declineOffer = transfer?.onDecline;
+  useEffect(() => {
+    if (!pairing && !firstOffer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (pairing) onClosePairing(pairing.peer);
+      else if (firstOffer) declineOffer?.(firstOffer.id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pairing, firstOffer, declineOffer, onClosePairing]);
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -53,16 +70,27 @@ export default function HomeScreen({
     <main className="screen">
       <h1 className="title">WebDrop</h1>
       {pairing ? (
-        <PairingPanel
-          key={pairing.peer} // a new peer starts with an empty PIN field
-          pairing={pairing}
-          // The peer may already be gone (`left`).
-          label={
-            peers.find(p => p.id === pairing.peer)?.label ?? 'Other device'
-          }
-          onRedeemPin={onRedeemPin}
-          onClose={() => onClosePairing(pairing.peer)}
-        />
+        // §10.3: sheets slide up over the list — the Nearby list stays
+        // visible behind, never lost.
+        <div className="sheet-layer">
+          <div
+            className="sheet-backdrop"
+            aria-hidden="true"
+            onClick={() => onClosePairing(pairing.peer)}
+          />
+          <div className="sheet">
+            <PairingPanel
+              key={pairing.peer} // a new peer starts with an empty PIN field
+              pairing={pairing}
+              // The peer may already be gone (`left`).
+              label={
+                peers.find(p => p.id === pairing.peer)?.label ?? 'Other device'
+              }
+              onRedeemPin={onRedeemPin}
+              onClose={() => onClosePairing(pairing.peer)}
+            />
+          </div>
+        </div>
       ) : null}
       {transfer ? (
         <TransferList
@@ -79,15 +107,64 @@ export default function HomeScreen({
           <h2 id="devices">Devices on this network</h2>
           <span>{peers.length}</span>
         </div>
-        <ul className="list">
+        {transfer &&
+        peers.some(p => p.id !== selfId && trusted[p.deviceUuid]) ? (
+          // Report 1 §10.1 (C1): "dropping files on a device row replaces
+          // three clicks with one drag." Desktop-only affordance.
+          <p className="hint drop-tip">
+            Drop files on a device to send them.
+          </p>
+        ) : null}
+        <ul
+          className="list"
+          // A stray drop anywhere else must not navigate the page away.
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => {
+            e.preventDefault();
+            setDropPeer(undefined);
+          }}
+        >
           {peers.map(peer => {
             const self = peer.id === selfId;
             const editing = self && draft !== undefined;
             // Your own row is a form, so Enter in the name field saves.
             const Row = self ? 'form' : 'div';
+            const sendable = transfer && !self && trusted[peer.deviceUuid];
             return (
               <li key={peer.id}>
-                <Row className="row" onSubmit={self ? save : undefined}>
+                <Row
+                  className={dropPeer === peer.id ? 'row dropping' : 'row'}
+                  onSubmit={self ? save : undefined}
+                  onDragOver={
+                    sendable
+                      ? e => {
+                          // Required, or the browser never fires drop.
+                          e.preventDefault();
+                          setDropPeer(peer.id);
+                        }
+                      : undefined
+                  }
+                  onDragLeave={
+                    sendable
+                      ? e => {
+                          // Children fire dragleave too; only leaving the
+                          // whole row ends the highlight.
+                          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                            setDropPeer(p => (p === peer.id ? undefined : p));
+                        }
+                      : undefined
+                  }
+                  onDrop={
+                    sendable
+                      ? e => {
+                          e.preventDefault();
+                          setDropPeer(undefined);
+                          const files = [...e.dataTransfer.files];
+                          if (files.length) transfer.onSend(peer.id, files);
+                        }
+                      : undefined
+                  }
+                >
                   <div className="row-body">
                     {editing ? (
                       <input
@@ -106,7 +183,10 @@ export default function HomeScreen({
                     )}
                     <p className="meta">
                       {peer.platform} · {peer.clientKind}
-                      {trusted[peer.deviceUuid] && !self ? ' · trusted' : ''}
+                      {/* Figure 28a: the Trusted badge. */}
+                      {trusted[peer.deviceUuid] && !self ? (
+                        <span className="badge">Trusted</span>
+                      ) : null}
                     </p>
                   </div>
                   {/* Keyed apart: if React reused the edit button and flipped

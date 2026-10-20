@@ -39,12 +39,16 @@ button {
 }
 
 /* Press feedback, the web side of apps/app's PressableScale. */
-button:active:not(:disabled) {
+button:active:not(:disabled),
+a:active,
+label.file-pick:active {
   transform: scale(0.94);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  button {
+  button,
+  a,
+  label.file-pick {
     transition: none;
   }
 }
@@ -212,6 +216,21 @@ button:active:not(:disabled) {
   font-size: 11.5px;
 }
 
+/* Figure 28a: the Trusted badge on a nearby device's row. */
+.badge {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
 a.row {
   color: inherit;
   text-decoration: none;
@@ -219,6 +238,180 @@ a.row {
 
 a.row[href]:hover .name {
   color: var(--accent);
+}
+
+/* Drop target: Report 1 §10.1 (C1), files dropped on a device row. */
+.row.dropping {
+  background: #8a3b1f0d;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Motion (§10.1: "wrong-PIN feedback in place") — every animation here
+   switches off for users who prefer reduced motion. */
+
+/* A running transfer's fill glides instead of stepping, with a sheen that
+   says bytes are moving. */
+.progress {
+  transition: width 0.25s ease-out;
+}
+
+.transfer-card:has(.progress) .progress {
+  position: relative;
+  overflow: hidden;
+}
+
+.transfer-card:has(.progress) .progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(247 243 236 / 0.45), transparent);
+  animation: sheen 1.2s linear infinite;
+}
+
+@keyframes sheen {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* The wrong PIN shakes the boxes (the component toggles .shake). */
+.pairing.shake .pin-boxes {
+  animation: shake 0.3s;
+}
+
+@keyframes shake {
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+.pin-box:not(:empty) {
+  animation: pop 0.15s ease-out;
+}
+
+@keyframes pop {
+  40% {
+    transform: scale(1.09);
+  }
+}
+
+/* A row appearing is an arrival; let it arrive (transfers, devices, history). */
+.list > li {
+  animation: arrive 0.18s ease-out;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .pin-box:not(:empty),
+  .list > li,
+  .transfer-card:has(.progress) .progress::after {
+    animation: none;
+  }
+}
+
+.drop-tip {
+  margin: 0 var(--gutter) -6px;
+  color: var(--mute);
+  font-size: 11.5px;
+}
+
+/* No cursor on touch screens, so the tip would point at nothing. */
+@media (hover: none) {
+  .drop-tip {
+    display: none;
+  }
+}
+
+/* Sheets (§10.3): slide up over the list; the Nearby list stays behind. */
+.sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}
+
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(31 27 22 / 0.32);
+}
+
+.sheet {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: min(560px, 100%);
+  padding: 16px var(--gutter) 20px;
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+  border-bottom: none;
+  border-radius: 14px 14px 0 0;
+  transform: translateX(-50%);
+  animation: sheet-up 0.25s ease-out;
+}
+
+.sheet-title {
+  margin: 0 0 6px;
+  font: 500 20px var(--serif);
+  color: var(--mute);
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translate(-50%, 100%);
+  }
+  to {
+    transform: translate(-50%, 0);
+  }
+}
+
+.offer-files {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--mute);
+  font-size: 11.5px;
+}
+
+/* Figure 29e: the progress card's big percentage. */
+.percent {
+  font: 500 30px/1 var(--serif);
+  letter-spacing: -0.02em;
+  min-width: 74px;
+  font-variant-numeric: tabular-nums;
+}
+
+.percent small {
+  font-size: 14px;
+  color: var(--mute);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    animation: none;
+  }
 }
 
 .time {

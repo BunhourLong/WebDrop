@@ -6,7 +6,7 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { Pairing } from '@webdrop/client';
+import type { Pairing, TransferView } from '@webdrop/client';
 import type { Peer } from '@webdrop/shared';
 import HomeScreen from './HomeScreen';
 
@@ -75,9 +75,12 @@ test('only your own row can be renamed; the others can be paired', () => {
   expect(onPair).toHaveBeenCalledExactlyOnceWith('other');
 });
 
-test('a trusted peer is marked', () => {
+test('a trusted peer is marked with a badge', () => {
   renderHome({ trusted: { 'pixel-uuid': {} as never } });
-  expect(screen.getByText('android · Android app · trusted')).toBeTruthy();
+  const meta = screen.getByText(/^android · Android app/);
+  expect(meta.querySelector('.badge')?.textContent).toBe('Trusted');
+  // Your own row never wears the badge, even if the uuid were listed.
+  expect(screen.queryByText(/Laptop.*Trusted/)).toBeNull();
 });
 
 test('nothing is editable before the join lands', () => {
@@ -162,6 +165,14 @@ test('sender sees the PIN and a countdown, and can cancel', () => {
   expect(onClosePairing).toHaveBeenCalledWith('other');
 });
 
+test('tapping the backdrop closes the pairing sheet', () => {
+  const { onClosePairing } = renderHome({
+    pairing: { step: 'showing', peer: 'other', pin: '0420', expiresAt: 60_000 },
+  });
+  fireEvent.click(document.querySelector('.sheet-backdrop')!);
+  expect(onClosePairing).toHaveBeenCalledWith('other');
+});
+
 test('receiver types the PIN into 4 boxes; the 4th digit sends it', () => {
   const pairing: Pairing = { step: 'entering', peer: 'other', attemptsLeft: 3 };
   const { onRedeemPin, onClosePairing } = renderHome({ pairing });
@@ -192,6 +203,70 @@ test('receiver types the PIN into 4 boxes; the 4th digit sends it', () => {
   expect(onClosePairing).toHaveBeenCalledWith('other');
 });
 
+test('a wrong PIN shakes the boxes, then it stops', () => {
+  vi.useFakeTimers();
+  const props = {
+    peers,
+    selfId: 'me',
+    trusted: {},
+    onRename: vi.fn(),
+    onPair: vi.fn(),
+    onRedeemPin: vi.fn(),
+    onClosePairing: vi.fn(),
+  };
+  const { rerender } = render(
+    <HomeScreen {...props} pairing={{ step: 'entering', peer: 'other' }} />,
+  );
+  expect(panel().className).not.toContain('shake');
+
+  // The server answers a wrong code: tries appear — the boxes shake.
+  rerender(
+    <HomeScreen
+      {...props}
+      pairing={{ step: 'entering', peer: 'other', attemptsLeft: 4 }}
+    />,
+  );
+  expect(panel().className).toContain('shake');
+  act(() => vi.advanceTimersByTime(400));
+  expect(panel().className).not.toContain('shake');
+  vi.useRealTimers();
+});
+
+test('Escape closes the pairing sheet and declines offers', () => {
+  const { onClosePairing } = renderHome({
+    pairing: { step: 'showing', peer: 'other', pin: '0420', expiresAt: 60_000 },
+  });
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(onClosePairing).toHaveBeenCalledWith('other');
+  cleanup();
+  const transfer = { ...transferControls(), list: [] };
+  const offer: TransferView = {
+    id: 'offer-1',
+    peer: 'other',
+    direction: 'in',
+    files: [
+      {
+        fileId: 'f1',
+        name: 'a.txt',
+        size: 3,
+        mime: 'text/plain',
+      },
+    ],
+    totalBytes: 3,
+    status: 'offered',
+    percent: 0,
+    speed: 0,
+    expiresAt: Date.now() + 30_000,
+  };
+  renderHome({
+    trusted: { 'pixel-uuid': {} as never },
+    transfer: { ...transfer, list: [offer] },
+  });
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(transfer.onDecline).toHaveBeenCalledWith('offer-1');
+  expect(transfer.onAccept).not.toHaveBeenCalled();
+});
+
 test('shows the outcome, even after the peer left', () => {
   renderHome({ pairing: { step: 'paired', peer: 'other' } });
   expect(panel().textContent).toContain('Paired with Pixel');
@@ -205,4 +280,56 @@ test('shows the outcome, even after the peer left', () => {
     pairing: { step: 'failed', peer: 'other', reason: 'attempts' },
   });
   expect(panel().textContent).toContain('Too many wrong PINs.');
+});
+
+const transferControls = () => ({
+  list: [],
+  onSend: vi.fn(),
+  onAccept: vi.fn(),
+  onDecline: vi.fn(),
+  onCancel: vi.fn(),
+  onDismiss: vi.fn(),
+});
+
+test('files dropped on a trusted row are offered to that device (C1)', () => {
+  const transfer = transferControls();
+  renderHome({ trusted: { 'pixel-uuid': {} as never }, transfer });
+  const row = screen.getByText('Pixel').closest('.row')!;
+
+  fireEvent.dragOver(row);
+  expect(row.className).toContain('dropping');
+  fireEvent.dragLeave(row);
+  expect(row.className).not.toContain('dropping');
+
+  const file = new File(['hello'], 'a.txt', { type: 'text/plain' });
+  fireEvent.dragOver(row);
+  fireEvent.drop(row, {
+    dataTransfer: { files: [file] },
+  } as never);
+  expect(transfer.onSend).toHaveBeenCalledExactlyOnceWith('other', [file]);
+  expect(row.className).not.toContain('dropping');
+});
+
+test('a drop on an untrusted or own row does nothing', () => {
+  const transfer = transferControls();
+  renderHome({ transfer });
+  const row = screen.getByText('Pixel').closest('.row')!;
+  fireEvent.drop(row, {
+    dataTransfer: { files: [new File(['x'], 'x.txt')] },
+  } as never);
+  expect(transfer.onSend).not.toHaveBeenCalled();
+
+  const own = screen.getByText(/Laptop/).closest('.row')!;
+  fireEvent.drop(own, {
+    dataTransfer: { files: [new File(['x'], 'x.txt')] },
+  } as never);
+  expect(transfer.onSend).not.toHaveBeenCalled();
+});
+
+test('the drop tip shows with a trusted peer and hides without one', () => {
+  renderHome({ transfer: transferControls() });
+  expect(screen.queryByText(/Drop files on a device/)).toBeNull();
+
+  renderHome({ trusted: { 'pixel-uuid': {} as never }, transfer: transferControls() });
+  expect(screen.getByText(/Drop files on a device/)).toBeTruthy();
 });
