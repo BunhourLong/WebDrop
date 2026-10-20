@@ -125,13 +125,16 @@ function OfferCard({
               : `${transfer.files.length} files`}{' '}
             · {formatBytes(transfer.totalBytes)}
           </p>
-          <ul className="offer-files">
-            {transfer.files.map(f => (
-              <li key={f.name}>
-                {f.name} · {formatBytes(f.size)}
-              </li>
-            ))}
-          </ul>
+          {/* One file already names itself in the meta line. */}
+          {transfer.files.length > 1 ? (
+            <ul className="offer-files">
+              {transfer.files.map(f => (
+                <li key={f.name}>
+                  {f.name} · {formatBytes(f.size)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
         <div className="row-actions">
           <button
@@ -250,13 +253,15 @@ export default function TransferList({
                             ? `✓ ${t.direction === 'in' ? 'received' : 'sent'} and verified`
                             : (OUTCOME[t.status] ?? `Failed (${t.status})`)}
                         </p>
-                        <ul className="offer-files">
-                          {t.files.map(f => (
-                            <li key={f.name}>
-                              {t.status === 'done' ? '✓' : '✗'} {f.name}
-                            </li>
-                          ))}
-                        </ul>
+                        {t.files.length > 1 ? (
+                          <ul className="offer-files">
+                            {t.files.map(f => (
+                              <li key={f.name}>
+                                {t.status === 'done' ? '✓' : '✗'} {f.name}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                       </div>
                       <button
                         type="button"
