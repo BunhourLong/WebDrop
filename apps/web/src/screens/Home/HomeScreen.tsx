@@ -41,6 +41,8 @@ export default function HomeScreen({
 }: Props) {
   // The label being typed for your own row; undefined when not editing.
   const [draft, setDraft] = useState<string>();
+  // The peer a dragged file hovers over, for the row's drop highlight.
+  const [dropPeer, setDropPeer] = useState<PeerId>();
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -79,15 +81,64 @@ export default function HomeScreen({
           <h2 id="devices">Devices on this network</h2>
           <span>{peers.length}</span>
         </div>
-        <ul className="list">
+        {transfer &&
+        peers.some(p => p.id !== selfId && trusted[p.deviceUuid]) ? (
+          // Report 1 §10.1 (C1): "dropping files on a device row replaces
+          // three clicks with one drag." Desktop-only affordance.
+          <p className="hint drop-tip">
+            Drop files on a device to send them.
+          </p>
+        ) : null}
+        <ul
+          className="list"
+          // A stray drop anywhere else must not navigate the page away.
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => {
+            e.preventDefault();
+            setDropPeer(undefined);
+          }}
+        >
           {peers.map(peer => {
             const self = peer.id === selfId;
             const editing = self && draft !== undefined;
             // Your own row is a form, so Enter in the name field saves.
             const Row = self ? 'form' : 'div';
+            const sendable = transfer && !self && trusted[peer.deviceUuid];
             return (
               <li key={peer.id}>
-                <Row className="row" onSubmit={self ? save : undefined}>
+                <Row
+                  className={dropPeer === peer.id ? 'row dropping' : 'row'}
+                  onSubmit={self ? save : undefined}
+                  onDragOver={
+                    sendable
+                      ? e => {
+                          // Required, or the browser never fires drop.
+                          e.preventDefault();
+                          setDropPeer(peer.id);
+                        }
+                      : undefined
+                  }
+                  onDragLeave={
+                    sendable
+                      ? e => {
+                          // Children fire dragleave too; only leaving the
+                          // whole row ends the highlight.
+                          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                            setDropPeer(p => (p === peer.id ? undefined : p));
+                        }
+                      : undefined
+                  }
+                  onDrop={
+                    sendable
+                      ? e => {
+                          e.preventDefault();
+                          setDropPeer(undefined);
+                          const files = [...e.dataTransfer.files];
+                          if (files.length) transfer.onSend(peer.id, files);
+                        }
+                      : undefined
+                  }
+                >
                   <div className="row-body">
                     {editing ? (
                       <input

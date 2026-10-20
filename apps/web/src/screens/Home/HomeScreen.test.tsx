@@ -206,3 +206,55 @@ test('shows the outcome, even after the peer left', () => {
   });
   expect(panel().textContent).toContain('Too many wrong PINs.');
 });
+
+const transferControls = () => ({
+  list: [],
+  onSend: vi.fn(),
+  onAccept: vi.fn(),
+  onDecline: vi.fn(),
+  onCancel: vi.fn(),
+  onDismiss: vi.fn(),
+});
+
+test('files dropped on a trusted row are offered to that device (C1)', () => {
+  const transfer = transferControls();
+  renderHome({ trusted: { 'pixel-uuid': {} as never }, transfer });
+  const row = screen.getByText('Pixel').closest('.row')!;
+
+  fireEvent.dragOver(row);
+  expect(row.className).toContain('dropping');
+  fireEvent.dragLeave(row);
+  expect(row.className).not.toContain('dropping');
+
+  const file = new File(['hello'], 'a.txt', { type: 'text/plain' });
+  fireEvent.dragOver(row);
+  fireEvent.drop(row, {
+    dataTransfer: { files: [file] },
+  } as never);
+  expect(transfer.onSend).toHaveBeenCalledExactlyOnceWith('other', [file]);
+  expect(row.className).not.toContain('dropping');
+});
+
+test('a drop on an untrusted or own row does nothing', () => {
+  const transfer = transferControls();
+  renderHome({ transfer });
+  const row = screen.getByText('Pixel').closest('.row')!;
+  fireEvent.drop(row, {
+    dataTransfer: { files: [new File(['x'], 'x.txt')] },
+  } as never);
+  expect(transfer.onSend).not.toHaveBeenCalled();
+
+  const own = screen.getByText(/Laptop/).closest('.row')!;
+  fireEvent.drop(own, {
+    dataTransfer: { files: [new File(['x'], 'x.txt')] },
+  } as never);
+  expect(transfer.onSend).not.toHaveBeenCalled();
+});
+
+test('the drop tip shows with a trusted peer and hides without one', () => {
+  renderHome({ transfer: transferControls() });
+  expect(screen.queryByText(/Drop files on a device/)).toBeNull();
+
+  renderHome({ trusted: { 'pixel-uuid': {} as never }, transfer: transferControls() });
+  expect(screen.getByText(/Drop files on a device/)).toBeTruthy();
+});
