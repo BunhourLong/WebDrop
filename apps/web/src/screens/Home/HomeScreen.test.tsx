@@ -75,9 +75,12 @@ test('only your own row can be renamed; the others can be paired', () => {
   expect(onPair).toHaveBeenCalledExactlyOnceWith('other');
 });
 
-test('a trusted peer is marked', () => {
+test('a trusted peer is marked with a badge', () => {
   renderHome({ trusted: { 'pixel-uuid': {} as never } });
-  expect(screen.getByText('android · Android app · trusted')).toBeTruthy();
+  const meta = screen.getByText(/^android · Android app/);
+  expect(meta.querySelector('.badge')?.textContent).toBe('Trusted');
+  // Your own row never wears the badge, even if the uuid were listed.
+  expect(screen.queryByText(/Laptop.*Trusted/)).toBeNull();
 });
 
 test('nothing is editable before the join lands', () => {

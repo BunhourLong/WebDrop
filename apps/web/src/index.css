@@ -212,6 +212,21 @@ button:active:not(:disabled) {
   font-size: 11.5px;
 }
 
+/* Figure 28a: the Trusted badge on a nearby device's row. */
+.badge {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
 a.row {
   color: inherit;
   text-decoration: none;

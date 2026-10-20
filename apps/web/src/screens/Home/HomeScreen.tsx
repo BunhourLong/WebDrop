@@ -164,7 +164,10 @@ export default function HomeScreen({
                     )}
                     <p className="meta">
                       {peer.platform} · {peer.clientKind}
-                      {trusted[peer.deviceUuid] && !self ? ' · trusted' : ''}
+                      {/* Figure 28a: the Trusted badge. */}
+                      {trusted[peer.deviceUuid] && !self ? (
+                        <span className="badge">Trusted</span>
+                      ) : null}
                     </p>
                   </div>
                   {/* Keyed apart: if React reused the edit button and flipped
