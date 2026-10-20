@@ -72,9 +72,24 @@ test('progress and outcomes stay in the list, never in a sheet', () => {
   ]);
   expect(screen.queryByRole('region', { name: 'Incoming' })).toBeNull();
   const list = screen.getByRole('region', { name: 'Transfers' });
+  // Figure 29e: big percent, bytes of bytes, time left, the current file.
   expect(list.textContent).toContain('40%');
-  expect(list.textContent).toContain('Done');
+  expect(list.textContent).toContain('161 B of 403 B');
+  expect(list.textContent).toContain('–2s left');
+  expect(list.textContent).toContain('b.pdf');
+  // Figure 29f: the result carries per-file verification marks.
+  expect(list.textContent).toContain('✓ received and verified');
+  expect(list.textContent).toContain('✓ a.txt');
+  expect(list.textContent).toContain('✓ b.pdf');
   expect(list.querySelectorAll('.sheet')).toHaveLength(0);
+});
+
+test('a hash mismatch shows the files as damaged and discarded', () => {
+  renderList([view({ id: 't4', status: 'HASH_MISMATCH', percent: 100 })]);
+  const list = screen.getByRole('region', { name: 'Transfers' });
+  expect(list.textContent).toContain('✗ damaged, discarded');
+  expect(list.textContent).toContain('✗ a.txt');
+  expect(list.textContent).not.toContain('✓');
 });
 
 test('a running offer and a finished transfer split between sheet and list', () => {

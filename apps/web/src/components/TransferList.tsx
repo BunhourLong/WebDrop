@@ -19,6 +19,36 @@ const OUTCOME: Record<string, string> = {
   cancelled: 'Cancelled',
   declined: 'Declined',
   expired: 'Not answered in time',
+  // REQ-21: a hash mismatch discards the whole transfer.
+  HASH_MISMATCH: '✗ damaged, discarded',
+};
+
+const running = (t: TransferView) =>
+  t.status === 'sending' || t.status === 'receiving';
+
+/** Bytes that have crossed the wire so far. */
+const doneBytes = (t: TransferView) =>
+  Math.round((t.percent / 100) * t.totalBytes);
+
+/** "–2 min left" from the smoothed speed; hidden until there is a speed. */
+const timeLeft = (t: TransferView): string | undefined => {
+  const seconds = (t.totalBytes - doneBytes(t)) / t.speed;
+  if (!isFinite(seconds) || seconds < 1) return undefined;
+  return seconds < 60
+    ? `–${Math.round(seconds)}s left`
+    : `–${Math.round(seconds / 60)} min left`;
+};
+
+/** Files go in order, so the current one is where the cumulative sizes pass
+ * the bytes received so far. */
+const currentFile = (t: TransferView): string | undefined => {
+  const done = doneBytes(t);
+  let seen = 0;
+  for (const f of t.files) {
+    seen += f.size;
+    if (done < seen) return f.name;
+  }
+  return t.files[t.files.length - 1]?.name;
 };
 
 /** Report 1 Figure 29d: the incoming offer as a sheet over the Nearby list —
@@ -145,44 +175,33 @@ export default function TransferList({
                   ? t.files[0].name
                   : `${t.files.length} files`;
               const size = formatBytes(t.totalBytes);
-              const running =
-                t.status === 'sending' || t.status === 'receiving';
               return (
                 <li key={t.id} className="transfer">
-                  <div className="row">
-                    <div className="row-body">
-                      <p className="name">
-                        {t.direction === 'out' ? `To ${who}` : `From ${who}`}
-                      </p>
-                      <p className="meta">
-                        {what} · {size}
-                        {' · '}
-                        {t.status === 'waiting'
-                          ? `waiting for ${who} to accept`
-                          : running
-                          ? `${Math.floor(t.percent)}% · ${formatBytes(
-                              t.speed,
-                            )}/s`
-                          : OUTCOME[t.status] ?? `Failed (${t.status})`}
-                      </p>
-                      {running ? (
+                  {running(t) ? (
+                    // Figure 29e: big percentage, bytes of bytes, speed, time
+                    // left, the file being moved, and a way out.
+                    <div className="row transfer-card">
+                      <span className="percent">
+                        {Math.floor(t.percent)}
+                        <small>%</small>
+                      </span>
+                      <div className="row-body">
+                        <p className="name">
+                          {t.direction === 'out' ? `To ${who}` : `From ${who}`}
+                        </p>
+                        <p className="meta">
+                          {formatBytes(doneBytes(t))} of {size} ·{' '}
+                          {formatBytes(t.speed)}/s
+                          {timeLeft(t) ? ` · ${timeLeft(t)}` : ''}
+                        </p>
+                        <p className="meta">{currentFile(t)}</p>
                         <progress
                           className="progress"
                           max={100}
                           value={t.percent}
                           aria-label={`${what} progress`}
                         />
-                      ) : null}
-                    </div>
-                    {isEnded(t) ? (
-                      <button
-                        type="button"
-                        className="link"
-                        onClick={() => onDismiss(t.id)}
-                      >
-                        clear
-                      </button>
-                    ) : (
+                      </div>
                       <button
                         type="button"
                         className="link"
@@ -190,8 +209,56 @@ export default function TransferList({
                       >
                         cancel
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  ) : isEnded(t) ? (
+                    // Figure 29f: the result, with each file's verification.
+                    <div className="row">
+                      <div className="row-body">
+                        <p className="name">
+                          {t.direction === 'out' ? `To ${who}` : `From ${who}`}
+                        </p>
+                        <p className="meta">
+                          {what} · {size} ·{' '}
+                          {t.status === 'done'
+                            ? `✓ ${t.direction === 'in' ? 'received' : 'sent'} and verified`
+                            : (OUTCOME[t.status] ?? `Failed (${t.status})`)}
+                        </p>
+                        <ul className="offer-files">
+                          {t.files.map(f => (
+                            <li key={f.name}>
+                              {t.status === 'done' ? '✓' : '✗'} {f.name}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => onDismiss(t.id)}
+                      >
+                        clear
+                      </button>
+                    </div>
+                  ) : (
+                    // Waiting on the other side to answer; cancellable.
+                    <div className="row">
+                      <div className="row-body">
+                        <p className="name">
+                          {t.direction === 'out' ? `To ${who}` : `From ${who}`}
+                        </p>
+                        <p className="meta">
+                          {what} · {size} · waiting for {who} to accept
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => onCancel(t.id)}
+                      >
+                        cancel
+                      </button>
+                    </div>
+                  )}
                 </li>
               );
             })}
