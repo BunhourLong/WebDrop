@@ -108,7 +108,7 @@ export default function HomeScreen({
         />
       ) : null}
       <section aria-labelledby="devices">
-        <div className="section-label">
+        <div className="section-label section-title">
           <h2 id="devices">Devices on this network</h2>
           <span>{peers.length}</span>
         </div>
