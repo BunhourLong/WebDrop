@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import {
   loadDevice,
@@ -13,6 +13,8 @@ import { readPicked, type PickedFile } from 'services/files/pick';
 import { cloud } from 'services/firebase';
 import { storage } from 'services/storage/storage';
 import { createPeer } from 'services/webrtc/peer';
+import Toast from 'components/Toast';
+import { transferToast, type ToastNote } from 'lib/transferToast';
 import HomeScreen from './HomeScreen';
 
 const FRESH = Platform.select<Omit<Device, 'deviceUuid'>>({
@@ -54,6 +56,23 @@ export default function HomeContainer() {
     },
   );
 
+  // Toast: a transfer that ended well or broke (pairing has its own sheet).
+  const [toast, setToast] = useState<ToastNote>();
+  const hideToast = useCallback(() => setToast(undefined), []);
+  const labelOf = (id: string) =>
+    room.peers.find(p => p.id === id)?.label ?? 'the other device';
+  const toasted = useRef(new Set<string>());
+  useEffect(() => {
+    for (const t of transfers) {
+      if (toasted.current.has(t.id)) continue;
+      const note = transferToast(t, labelOf(t.peer));
+      if (!note) continue;
+      toasted.current.add(t.id);
+      setToast(note);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transfers]);
+
   const onSend = async (peer: string, files: PickedFile[]) => {
     setSendError(undefined);
     try {
@@ -71,21 +90,24 @@ export default function HomeContainer() {
   };
 
   return (
-    <HomeScreen
-      {...room}
-      error={room.error ?? sendError}
-      onRename={rename}
-      onPair={pair}
-      onRedeemPin={redeemPin}
-      onClosePairing={closePairing}
-      transfer={{
-        list: transfers,
-        onSend,
-        onAccept: accept,
-        onDecline: decline,
-        onCancel: cancel,
-        onDismiss: dismiss,
-      }}
-    />
+    <>
+      <HomeScreen
+        {...room}
+        error={room.error ?? sendError}
+        onRename={rename}
+        onPair={pair}
+        onRedeemPin={redeemPin}
+        onClosePairing={closePairing}
+        transfer={{
+          list: transfers,
+          onSend,
+          onAccept: accept,
+          onDecline: decline,
+          onCancel: cancel,
+          onDismiss: dismiss,
+        }}
+      />
+      <Toast message={toast?.message} kind={toast?.kind} onHide={hideToast} />
+    </>
   );
 }

@@ -1,8 +1,9 @@
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TrustedPeers } from '@webdrop/client';
+import SectionHeader from 'components/SectionHeader';
 import _styles from '@styles';
-import PressableScale from 'components/PressableScale';
+import ActionButton from 'components/ActionButton';
 
 type Props = {
   trusted: TrustedPeers;
@@ -21,10 +22,7 @@ export default function SettingsScreen({ trusted, onForget }: Props) {
         <View style={_styles.header}>
           <Text style={_styles.h1}>Settings</Text>
         </View>
-        <View style={_styles.sectionLabel}>
-          <Text style={_styles.textLabel}>Trusted devices</Text>
-          <Text style={_styles.textLabel}>{peers.length}</Text>
-        </View>
+        <SectionHeader title="Trusted devices" count={peers.length} />
         {peers.length ? (
           peers.map(([uuid, peer], i) => (
             <View
@@ -41,15 +39,12 @@ export default function SettingsScreen({ trusted, onForget }: Props) {
                   {new Date(peer.pairedAt).toLocaleDateString()}
                 </Text>
               </View>
-              <PressableScale
-                style={_styles.listRowTrailing}
+              <ActionButton
+                label="Remove"
+                variant="destructive"
                 onPress={() => onForget(uuid)}
-                haptic="impactLight"
-                accessibilityRole="button"
                 accessibilityLabel={`Remove ${peer.label}`}
-              >
-                <Text style={_styles.textLink}>remove</Text>
-              </PressableScale>
+              />
             </View>
           ))
         ) : (

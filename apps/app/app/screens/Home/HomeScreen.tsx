@@ -1,12 +1,23 @@
 import { useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { Pairing, TransferView, TrustedPeers } from '@webdrop/client';
+import { Ionicons } from '@react-native-vector-icons/ionicons/static';
+import {
+  isEnded,
+  type Pairing,
+  type TransferView,
+  type TrustedPeers,
+} from '@webdrop/client';
 import type { Peer, PeerId, Pin } from '@shared/events';
-import _styles from '@styles';
+import SectionHeader from 'components/SectionHeader';
+import _styles, { colors } from '@styles';
+import NotificationsSheet from 'components/NotificationsSheet';
+import ActionButton from 'components/ActionButton';
+import FindingDevices from 'components/FindingDevices';
 import PairingSheet from 'components/PairingSheet';
 import PressableScale from 'components/PressableScale';
 import QueuedFiles from 'components/QueuedFiles';
+import { PLATFORM_ICONS, deviceMeta } from 'lib/deviceMeta';
 import TransferList from 'components/TransferList';
 import { pickFiles, type PickedFile } from 'services/files/pick';
 
@@ -50,6 +61,12 @@ export default function HomeScreen({
 
   // Files picked per peer, held until the user presses send.
   const [queued, setQueued] = useState<Record<PeerId, PickedFile[]>>({});
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  // selfId comes with the first `room:peers`: before it, still connecting.
+  const loading = !selfId && !error;
+  const finished = transfer ? transfer.list.filter(isEnded) : [];
+  const labelOf = (id: PeerId) =>
+    peers.find(p => p.id === id)?.label ?? 'Other device';
   const choose = async (peer: PeerId) => {
     const files = await pickFiles();
     if (files.length)
@@ -67,24 +84,65 @@ export default function HomeScreen({
     <SafeAreaView style={_styles.screen} edges={['top']}>
       <ScrollView contentContainerStyle={_styles.scrollContent}>
         <View style={_styles.header}>
-          <Text style={_styles.h1}>WebDrop</Text>
+          <View style={_styles.headerRow}>
+            <Text style={_styles.h1} accessibilityRole="header">
+              WebDrop
+            </Text>
+            {transfer ? (
+              <PressableScale
+                style={_styles.touchTarget}
+                onPress={() => setNotificationsOpen(true)}
+                haptic="impactLight"
+                accessibilityRole="button"
+                accessibilityLabel={
+                  finished.length
+                    ? `Notifications, ${finished.length} finished transfer${
+                        finished.length === 1 ? '' : 's'
+                      }`
+                    : 'Notifications, none'
+                }
+              >
+                <Ionicons
+                  name={
+                    finished.length ? 'notifications' : 'notifications-outline'
+                  }
+                  size={24}
+                  color={colors.ink}
+                />
+                {finished.length ? (
+                  <View style={_styles.bellBadge}>
+                    <Text style={_styles.bellBadgeText}>
+                      {finished.length > 9 ? '9+' : finished.length}
+                    </Text>
+                  </View>
+                ) : null}
+              </PressableScale>
+            ) : null}
+          </View>
         </View>
         {transfer ? (
           <TransferList
             transfers={transfer.list}
-            labelOf={id =>
-              peers.find(p => p.id === id)?.label ?? 'Other device'
-            }
+            labelOf={labelOf}
             onAccept={transfer.onAccept}
             onDecline={transfer.onDecline}
             onCancel={transfer.onCancel}
-            onDismiss={transfer.onDismiss}
           />
         ) : null}
-        <View style={_styles.sectionLabel}>
-          <Text style={_styles.textLabel}>Devices on this network</Text>
-          <Text style={_styles.textLabel}>{peers.length}</Text>
-        </View>
+        {transfer && notificationsOpen ? (
+          <NotificationsSheet
+            transfers={finished}
+            labelOf={labelOf}
+            onDismiss={transfer.onDismiss}
+            onClose={() => setNotificationsOpen(false)}
+          />
+        ) : null}
+        {/* Until the server's first device list, there is nothing to count. */}
+        <SectionHeader
+          title="Devices on this network"
+          count={loading ? undefined : peers.length}
+        />
+        {loading ? <FindingDevices /> : null}
         {peers.map((peer, i) => {
           const self = peer.id === selfId;
           const editing = self && draft !== undefined;
@@ -118,73 +176,58 @@ export default function HomeScreen({
                       {self ? ' (you)' : ''}
                     </Text>
                   )}
-                  <Text style={_styles.textMeta}>
-                    {peer.platform} · {peer.clientKind}
-                    {trusted[peer.deviceUuid] && !self ? ' · trusted' : ''}
-                  </Text>
-                </View>
-                {self ? (
-                  <PressableScale
-                    style={_styles.listRowTrailing}
-                    onPress={editing ? save : () => setDraft(peer.label)}
-                    haptic="impactLight"
-                    accessibilityRole="button"
-                  >
-                    <Text style={_styles.textLink}>
-                      {editing ? 'save' : 'edit'}
+                  <View style={_styles.metaRow}>
+                    <Ionicons
+                      name={PLATFORM_ICONS[peer.platform]}
+                      size={13}
+                      color={colors.mute}
+                      accessibilityElementsHidden
+                      importantForAccessibility="no"
+                    />
+                    <Text style={[_styles.textMeta, _styles.flxShrink]}>
+                      {deviceMeta(peer.platform, peer.clientKind)}
                     </Text>
-                  </PressableScale>
-                ) : selfId && !pairing && !trustedPeer ? (
-                  <PressableScale
-                    style={_styles.listRowTrailing}
-                    onPress={() => onPair(peer.id)}
-                    haptic="impactLight"
-                    accessibilityRole="button"
-                  >
-                    <Text style={_styles.textLink}>pair</Text>
-                  </PressableScale>
-                ) : sendable ? (
-                  // A trusted peer skips the PIN: pick files, then send.
-                  <View
-                    style={[
-                      _styles.listRowTrailing,
-                      _styles.rowCenter,
-                      _styles.gapLg,
-                    ]}
-                  >
-                    <PressableScale
-                      onPress={() => choose(peer.id)}
-                      haptic="impactLight"
-                      accessibilityRole="button"
-                      accessibilityLabel={`Choose files for ${peer.label}`}
-                    >
-                      <Text style={_styles.textLink}>
-                        {files.length ? 'add' : 'send'}
-                      </Text>
-                    </PressableScale>
-                    {files.length ? (
-                      <PressableScale
-                        onPress={() => {
-                          transfer.onSend(peer.id, files);
-                          setQueued(({ [peer.id]: _, ...q }) => q);
-                        }}
-                        haptic="impactMedium"
-                        accessibilityRole="button"
-                        accessibilityLabel={`Send ${files.length} file${
-                          files.length === 1 ? '' : 's'
-                        } to ${peer.label}`}
-                      >
-                        <Text style={_styles.textLink}>
-                          send {files.length}
-                        </Text>
-                      </PressableScale>
+                    {/* The web's Trusted badge (Figure 28a). */}
+                    {trustedPeer ? (
+                      <View style={_styles.badge} accessibilityLabel="Trusted">
+                        <Text style={_styles.badgeText}>Trusted</Text>
+                      </View>
                     ) : null}
                   </View>
+                </View>
+                {self ? (
+                  <ActionButton
+                    label={editing ? 'Save' : 'Edit'}
+                    onPress={editing ? save : () => setDraft(peer.label)}
+                    accessibilityLabel={
+                      editing ? 'Save device name' : 'Rename this device'
+                    }
+                  />
+                ) : selfId && !pairing && !trustedPeer ? (
+                  <ActionButton
+                    label="Pair"
+                    variant="primary"
+                    onPress={() => onPair(peer.id)}
+                    accessibilityLabel={`Pair with ${peer.label}`}
+                  />
+                ) : sendable ? (
+                  // A trusted peer skips the PIN: pick files; Send is below.
+                  <ActionButton
+                    label={files.length ? 'Add more' : 'Send'}
+                    variant={files.length ? 'secondary' : 'primary'}
+                    onPress={() => choose(peer.id)}
+                    accessibilityLabel={`Choose files to send to ${peer.label}`}
+                  />
                 ) : null}
               </View>
               {files.length ? (
                 <QueuedFiles
+                  label={peer.label}
                   files={files}
+                  onSend={() => {
+                    transfer!.onSend(peer.id, files);
+                    setQueued(({ [peer.id]: _, ...q }) => q);
+                  }}
                   onRemove={n =>
                     setQueued(q => ({
                       ...q,

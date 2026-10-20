@@ -7,6 +7,7 @@ import {
   transferTotal,
   type TransferEntry,
 } from '@webdrop/client';
+import SectionHeader from 'components/SectionHeader';
 import _styles from '@styles';
 import PressableScale from 'components/PressableScale';
 
@@ -51,10 +52,7 @@ export default function TransferDetailScreen({ transfer, onBack }: Props) {
             {historyText(transfer)} · {new Date(transfer.at).toLocaleString()}
           </Text>
         </View>
-        <View style={_styles.sectionLabel}>
-          <Text style={_styles.textLabel}>Files</Text>
-          <Text style={_styles.textLabel}>{transfer.files.length}</Text>
-        </View>
+        <SectionHeader title="Files" count={transfer.files.length} />
         {transfer.files.map((file, i) => (
           <View key={i} style={_styles.listRow}>
             <View style={_styles.listRowBody}>

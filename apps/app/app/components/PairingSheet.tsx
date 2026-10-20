@@ -71,7 +71,9 @@ export default function PairingSheet({
                     key={i}
                     style={[_styles.pinCell, _styles.pinCellFilled]}
                   >
-                    <Text style={_styles.pinDigit}>{digit}</Text>
+                    <Text style={_styles.pinDigit} maxFontSizeMultiplier={1.2}>
+                      {digit}
+                    </Text>
                   </View>
                 ))}
               </View>
@@ -94,6 +96,7 @@ export default function PairingSheet({
                 maxLength={4} // pinSchema
                 autoFocus
                 accessibilityLabel="PIN"
+                maxFontSizeMultiplier={1.2} // the digits must fit their cells
                 style={[_styles.input, _styles.pinDigit, _styles.textCenter]}
               />
               {pairing.attemptsLeft ? (
