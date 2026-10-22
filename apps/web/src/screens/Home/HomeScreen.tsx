@@ -18,6 +18,7 @@ export type TransferControls = {
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onCancel: (id: string) => void;
+  onResume: (id: string) => void;
   onDismiss: (id: string) => void;
 };
 
@@ -122,6 +123,7 @@ export default function HomeScreen({
           onAccept={transfer.onAccept}
           onDecline={transfer.onDecline}
           onCancel={transfer.onCancel}
+          onResume={transfer.onResume}
         />
       ) : null}
       {!selfId ? (

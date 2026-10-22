@@ -634,6 +634,10 @@ a.row[href]:hover .name {
   font: italic 14px var(--serif);
 }
 
+.meta.interrupted {
+  color: var(--accent);
+}
+
 /* ── transfers (CO-4..9) ───────────────────────────────────────────────── */
 .file-pick {
   position: relative;

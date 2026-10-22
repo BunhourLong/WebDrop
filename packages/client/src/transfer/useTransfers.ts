@@ -26,8 +26,16 @@ export type TransferView = {
   /**
    * out: waiting (for accept) -> sending -> outcome.
    * in: offered (asking you) -> receiving -> outcome.
+   * Either side: sending/receiving -> interrupted (channel lost, resumes
+   * on its own) -> sending/receiving again, or an outcome.
    */
-  status: 'waiting' | 'offered' | 'sending' | 'receiving' | TransferOutcome;
+  status:
+    | 'waiting'
+    | 'offered'
+    | 'sending'
+    | 'receiving'
+    | 'interrupted'
+    | TransferOutcome;
   /** 0-100. */
   percent: number;
   /** Bytes per second. */
@@ -72,7 +80,13 @@ export function historyOutcome(outcome: TransferOutcome): Outcome {
   return 'failed';
 }
 
-const ACTIVE = new Set(['waiting', 'offered', 'sending', 'receiving']);
+const ACTIVE = new Set([
+  'waiting',
+  'offered',
+  'sending',
+  'receiving',
+  'interrupted',
+]);
 /** True once a transfer has an outcome. */
 export const isEnded = (t: TransferView) => !ACTIVE.has(t.status);
 
@@ -97,6 +111,7 @@ export function useTransfers(
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const cancels = useRef(new Map<string, () => void>());
+  const resumes = useRef(new Map<string, () => void>());
   const incoming = useRef(new Map<string, IncomingTransfer>());
   const running = useRef(new Map<string, Running>());
 
@@ -156,6 +171,7 @@ export function useTransfers(
     (id: () => string, peer: PeerId, status: TransferView['status']) => ({
       onProgress: ({ percent, speed }: { percent: number; speed: number }) =>
         update(id(), { status, percent, speed }),
+      onInterrupted: () => update(id(), { status: 'interrupted' }),
       onHashes(sha256: string[]) {
         const run = running.current.get(id());
         if (run) run.sha256 = sha256;
@@ -163,6 +179,7 @@ export function useTransfers(
       onEnd(outcome: TransferOutcome) {
         log(id(), outcome);
         cancels.current.delete(id());
+        resumes.current.delete(id());
         update(id(), {
           status: outcome,
           ...(outcome === 'done' ? { percent: 100 } : {}),
@@ -179,6 +196,7 @@ export function useTransfers(
       ...link,
       createPeer,
       iceServers: optionsRef.current.iceServers,
+      peerOf: (id: PeerId) => optionsRef.current.peerOf?.(id),
     };
     return onIncomingTransfer(deps, transfer => {
       const { offer, from } = transfer;
@@ -226,7 +244,12 @@ export function useTransfers(
       let started: ReturnType<typeof sendFiles>;
       try {
         started = sendFiles(
-          { ...link, createPeer, iceServers: optionsRef.current.iceServers },
+          {
+            ...link,
+            createPeer,
+            iceServers: optionsRef.current.iceServers,
+            peerOf: id => optionsRef.current.peerOf?.(id),
+          },
           to,
           files,
           events(() => id, to, 'sending'),
@@ -234,7 +257,7 @@ export function useTransfers(
       } catch (e) {
         return (e as Error).message;
       }
-      const { offer, cancel } = started;
+      const { offer, cancel, resume } = started;
       id = offer.offerId;
       begin(id, to, {
         direction: 'sent',
@@ -242,6 +265,7 @@ export function useTransfers(
         totalBytes: offer.totalBytes,
       });
       cancels.current.set(offer.offerId, cancel);
+      resumes.current.set(offer.offerId, resume);
       setTransfers(list => [
         {
           id: offer.offerId,
@@ -303,6 +327,8 @@ export function useTransfers(
   }, [transfers, log, update]);
 
   const cancel = useCallback((id: string) => cancels.current.get(id)?.(), []);
+  /** An interrupted send: try now instead of waiting for the next retry. */
+  const resume = useCallback((id: string) => resumes.current.get(id)?.(), []);
 
   /** Removes a finished transfer from the list. */
   const dismiss = useCallback(
@@ -310,5 +336,5 @@ export function useTransfers(
     [],
   );
 
-  return { transfers, send, accept, decline, cancel, dismiss };
+  return { transfers, send, accept, decline, cancel, resume, dismiss };
 }

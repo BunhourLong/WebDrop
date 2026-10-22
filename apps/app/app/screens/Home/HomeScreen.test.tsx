@@ -133,6 +133,7 @@ test('finished transfers live behind the bell, not on Home', async () => {
     onAccept: jest.fn(),
     onDecline: jest.fn(),
     onCancel: jest.fn(),
+    onResume: jest.fn(),
     onDismiss,
   };
   const { tree } = await renderHome({ transfer });
@@ -155,6 +156,36 @@ test('finished transfers live behind the bell, not on Home', async () => {
   expect(onDismiss).toHaveBeenCalledWith('t1');
   await act(() => byLabel('Clear all 2 notifications').props.onPress());
   expect(onDismiss).toHaveBeenCalledWith('t2');
+});
+
+test('an interrupted transfer stays on Home with Resume first, not in the bell', async () => {
+  const transfer = {
+    list: [
+      transferView({ status: 'interrupted', percent: 48 }),
+      transferView({ id: 't2', direction: 'in', status: 'interrupted' }),
+    ],
+    onSend: jest.fn(),
+    onAccept: jest.fn(),
+    onDecline: jest.fn(),
+    onCancel: jest.fn(),
+    onResume: jest.fn(),
+    onDismiss: jest.fn(),
+  };
+  const { tree } = await renderHome({ transfer });
+
+  expect(texts(tree)).toContain('Interrupted · resumes when Laptop is back');
+  expect(texts(tree)).toContain('Interrupted · waiting for Laptop');
+  expect(texts(tree).some(t => t.includes('48%'))).toBe(true);
+  const has = (label: string) =>
+    tree.root.findAll(n => n.props.accessibilityLabel === label).length > 0;
+  // Only the sender, who has the file, can resume.
+  expect(has('Resume transfer to laptop')).toBe(true);
+  expect(has('Resume transfer from laptop')).toBe(false);
+  expect(has('Cancel transfer from laptop')).toBe(true);
+
+  await press(tree, 'Resume');
+  expect(transfer.onResume).toHaveBeenCalledWith('t1');
+  expect(texts(tree).some(t => t.includes('Notifications, '))).toBe(false);
 });
 
 test('a trusted device has the Trusted badge beside its name; you never do', async () => {

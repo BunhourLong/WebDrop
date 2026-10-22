@@ -39,6 +39,7 @@ const renderList = (
       onAccept={vi.fn()}
       onDecline={vi.fn()}
       onCancel={vi.fn()}
+      onResume={vi.fn()}
       {...handlers}
     />,
   );
@@ -100,4 +101,36 @@ test('a running offer and a finished transfer split between sheet and list', () 
   expect(screen.getByRole('region', { name: 'Transfers' }).textContent).toContain(
     '5%',
   );
+});
+
+test('an interrupted send keeps its place and progress, with resume first', () => {
+  const onResume = vi.fn();
+  const onCancel = vi.fn();
+  renderList([view({ direction: 'out', status: 'interrupted', percent: 48 })], {
+    onResume,
+    onCancel,
+  });
+
+  expect(screen.getByRole('status').textContent).toBe(
+    'Interrupted · resumes when Pixel is back',
+  );
+  expect(screen.getByRole('progressbar').getAttribute('value')).toBe('48');
+  const buttons = screen.getAllByRole('button');
+  expect(buttons.map(b => b.textContent)).toEqual(['resume', 'cancel']);
+
+  fireEvent.click(buttons[0]);
+  expect(onResume).toHaveBeenCalledExactlyOnceWith('offer-1');
+  fireEvent.click(buttons[1]);
+  expect(onCancel).toHaveBeenCalledExactlyOnceWith('offer-1');
+});
+
+test('an interrupted receive waits for the sender: cancel only', () => {
+  renderList([view({ status: 'interrupted', percent: 48 })]);
+
+  expect(screen.getByRole('status').textContent).toBe(
+    'Interrupted · waiting for Pixel',
+  );
+  expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual([
+    'cancel',
+  ]);
 });

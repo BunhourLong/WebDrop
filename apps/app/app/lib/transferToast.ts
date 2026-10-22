@@ -1,4 +1,4 @@
-import type { TransferView } from '@webdrop/client';
+import { isEnded, type TransferView } from '@webdrop/client';
 
 export type ToastNote = {
   message: string;
@@ -39,12 +39,7 @@ export function transferToast(
   if (sent && t.status === 'declined') {
     return { kind: 'neutral', message: `${label} declined ${what}` };
   }
-  if (
-    QUIET.has(t.status) ||
-    ['waiting', 'offered', 'sending', 'receiving'].includes(t.status)
-  ) {
-    return undefined;
-  }
+  if (QUIET.has(t.status) || !isEnded(t)) return undefined;
   return {
     kind: 'error',
     message: `${

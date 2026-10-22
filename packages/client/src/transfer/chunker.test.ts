@@ -41,6 +41,7 @@ describe('encodeFrame / decodeFrame', () => {
       { kind: 'cancel' },
       { kind: 'error', code: 'HASH_MISMATCH' },
       { kind: 'error', code: 'CHANNEL_LOST' },
+      { kind: 'resume', file: 1, chunk: 160, token: fileId },
     ] satisfies Frame[]) {
       expect(decodeFrame(encodeFrame(frame))).toEqual(frame);
     }
@@ -59,6 +60,7 @@ describe('encodeFrame / decodeFrame', () => {
       Uint8Array.of(1, 0).buffer, // progress cut short
       Uint8Array.of(4, 9).buffer, // unknown error code
       Uint8Array.of(2, 1).buffer, // done with a partial digest
+      Uint8Array.of(5, 0, 0).buffer, // resume cut short
     ]) {
       expect(decodeFrame(junk)).toBeUndefined();
     }

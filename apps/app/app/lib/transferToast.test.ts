@@ -58,6 +58,7 @@ test('no toast while running, or when someone chose to stop', () => {
   for (const status of [
     'waiting',
     'sending',
+    'interrupted', // not over: it resumes on its own
     'cancelled',
     'expired',
   ] as const) {

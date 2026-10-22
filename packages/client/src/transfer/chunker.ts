@@ -7,6 +7,9 @@
  *   done      2 | SHA-256 (32 bytes) per file, offer order   (sender: all sent; receiver: all saved, no digests)
  *   cancel    3
  *   error     4 | code u8
+ *   resume    5 | file u32 | chunk u32 | token (36 ASCII)   (receiver → sender on
+ *                 each channel: files before `file` are whole, `chunk` chunks of
+ *                 that one are in; the token is the receiver's, the same every time)
  *
  * ArrayBuffer only (no TextEncoder/TextDecoder): the same code runs on Hermes.
  */
@@ -31,20 +34,30 @@ export type Frame =
   /** Lowercase hex digests; empty from the receiver. */
   | { kind: 'done'; sha256: string[] }
   | { kind: 'cancel' }
-  | { kind: 'error'; code: TransferError };
+  | { kind: 'error'; code: TransferError }
+  | { kind: 'resume'; file: number; chunk: number; token: string };
 
-const KINDS = ['chunk', 'progress', 'done', 'cancel', 'error'] as const;
+const KINDS = [
+  'chunk',
+  'progress',
+  'done',
+  'cancel',
+  'error',
+  'resume',
+] as const;
 const ID_LENGTH = 36; // a UUID string
 const CHUNK_HEADER = 1 + ID_LENGTH + 4 + 4;
 const DIGEST_LENGTH = 32;
+const RESUME_LENGTH = 1 + 4 + 4 + ID_LENGTH;
 
 /** 0 chunks for an empty file: the offer already says it exists. */
 export function* chunksOf(
   fileId: string,
   file: ArrayBuffer,
+  from = 0,
 ): Generator<ChunkFrame> {
   const totalChunks = Math.ceil(file.byteLength / CHUNK_SIZE);
-  for (let index = 0; index < totalChunks; index++) {
+  for (let index = from; index < totalChunks; index++) {
     const start = index * CHUNK_SIZE;
     const data = file.slice(start, start + CHUNK_SIZE);
     yield { kind: 'chunk', fileId, index, totalChunks, data };
@@ -84,6 +97,16 @@ export function encodeFrame(frame: Frame): ArrayBuffer {
     }
     case 'error':
       return Uint8Array.of(kind, TRANSFER_ERRORS.indexOf(frame.code)).buffer;
+    case 'resume': {
+      const out = new Uint8Array(RESUME_LENGTH);
+      const view = new DataView(out.buffer);
+      out[0] = kind;
+      view.setUint32(1, frame.file);
+      view.setUint32(5, frame.chunk);
+      for (let i = 0; i < ID_LENGTH; i++)
+        out[9 + i] = frame.token.charCodeAt(i);
+      return out.buffer;
+    }
     default:
       return Uint8Array.of(kind).buffer;
   }
@@ -125,6 +148,14 @@ export function decodeFrame(buffer: ArrayBuffer): Frame | undefined {
       const code = TRANSFER_ERRORS[bytes[1]];
       return code && { kind: 'error', code };
     }
+    case 'resume':
+      if (bytes.length !== RESUME_LENGTH) return undefined;
+      return {
+        kind: 'resume',
+        file: view.getUint32(1),
+        chunk: view.getUint32(5),
+        token: String.fromCharCode(...bytes.subarray(9)),
+      };
     default:
       return undefined;
   }

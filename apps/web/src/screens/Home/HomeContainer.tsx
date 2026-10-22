@@ -39,10 +39,8 @@ function Room() {
   const [sendError, setSendError] = useState<string>();
   const { rename, pair, redeemPin, closePairing, markUsed, link, ...room } =
     useRoom(environment.SIGNALLING_URL, device, storage, cloud?.roomHooks);
-  const { transfers, send, accept, decline, cancel, dismiss } = useTransfers(
-    link,
-    createPeer,
-    {
+  const { transfers, send, accept, decline, cancel, resume, dismiss } =
+    useTransfers(link, createPeer, {
       iceServers: environment.ICE_SERVERS,
       onFile: download,
       // Each finished transfer goes to local history, then to the cloud
@@ -54,8 +52,7 @@ function Room() {
         const peer = room.peers.find(p => p.id === peerId);
         if (peer) markUsed(peer.deviceUuid);
       },
-    },
-  );
+    });
 
   const onSend = async (peer: string, files: File[]) => {
     setSendError(undefined);
@@ -83,6 +80,7 @@ function Room() {
         onAccept: accept,
         onDecline: decline,
         onCancel: cancel,
+        onResume: resume,
         onDismiss: dismiss,
       }}
     />
