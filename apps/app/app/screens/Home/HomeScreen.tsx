@@ -28,6 +28,7 @@ export type TransferControls = {
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onCancel: (id: string) => void;
+  onResume: (id: string) => void;
   onDismiss: (id: string) => void;
 };
 
@@ -104,7 +105,7 @@ export default function HomeScreen({
               >
                 <Ionicons
                   name={
-                    finished.length ? 'notifications' : 'notifications-outline'
+                    finished.length ? 'notifications-outline' : 'notifications'
                   }
                   size={24}
                   color={colors.ink}
@@ -112,7 +113,7 @@ export default function HomeScreen({
                 {finished.length ? (
                   <View style={_styles.bellBadge}>
                     <Text style={_styles.bellBadgeText}>
-                      {finished.length > 9 ? '9+' : finished.length}
+                      {finished.length > 99 ? '99+' : finished.length}
                     </Text>
                   </View>
                 ) : null}
@@ -127,6 +128,7 @@ export default function HomeScreen({
             onAccept={transfer.onAccept}
             onDecline={transfer.onDecline}
             onCancel={transfer.onCancel}
+            onResume={transfer.onResume}
           />
         ) : null}
         {transfer && notificationsOpen ? (

@@ -16,6 +16,8 @@ type Props = {
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onCancel: (id: string) => void;
+  /** An interrupted send: try now (it also resumes on its own). */
+  onResume: (id: string) => void;
 };
 
 const running = (t: TransferView) =>
@@ -152,6 +154,7 @@ export default function TransferList({
   onAccept,
   onDecline,
   onCancel,
+  onResume,
 }: Props) {
   const offers = transfers.filter(t => t.status === 'offered');
   // Finished ones live in the notifications sheet (the bell), not on Home.
@@ -182,6 +185,53 @@ export default function TransferList({
               _styles.listRow,
               i === rest.length - 1 && _styles.listRowLast,
             ];
+            // The channel dropped: it keeps its place and progress until it
+            // resumes on its own or is cancelled. Only the sender, who has
+            // the file, can resume.
+            if (t.status === 'interrupted') {
+              const out = t.direction === 'out';
+              return (
+                <View key={t.id} style={rowStyle}>
+                  <View style={_styles.listRowBody}>
+                    <Text style={_styles.textName}>
+                      {Math.floor(t.percent)}% · {title}
+                    </Text>
+                    <Text
+                      style={[_styles.textMeta, _styles.textAccent]}
+                      accessibilityLiveRegion="polite"
+                    >
+                      {out
+                        ? `Interrupted · resumes when ${who} is back`
+                        : `Interrupted · waiting for ${who}`}
+                    </Text>
+                    <Text style={_styles.textMeta} numberOfLines={1}>
+                      {formatBytes(doneBytes(t))} of {size} · {currentFile(t)}
+                    </Text>
+                    <View style={_styles.progressTrack}>
+                      <View
+                        style={[
+                          _styles.progressFill,
+                          { width: `${t.percent}%` },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                  {out ? (
+                    <ActionButton
+                      label="Resume"
+                      variant="primary"
+                      onPress={() => onResume(t.id)}
+                      accessibilityLabel={`Resume transfer ${title.toLowerCase()}`}
+                    />
+                  ) : null}
+                  {link(
+                    'Cancel',
+                    () => onCancel(t.id),
+                    `Cancel transfer ${title.toLowerCase()}`,
+                  )}
+                </View>
+              );
+            }
             if (running(t)) {
               return (
                 <View key={t.id} style={rowStyle}>

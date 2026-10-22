@@ -12,7 +12,11 @@ import {
   type IncomingTransfer,
 } from '../src/transfer/controller';
 import type { TransferEvents } from '../src/transfer/transfer';
-import { historyOutcome, useTransfers } from '../src/transfer/useTransfers';
+import {
+  historyOutcome,
+  isEnded,
+  useTransfers,
+} from '../src/transfer/useTransfers';
 import type { RoomLink } from '../src/useRoom';
 
 vi.mock('../src/transfer/controller', () => ({
@@ -87,7 +91,7 @@ test('a completed send is logged with its file hashes, then reported', () => {
   let events!: TransferEvents;
   vi.mocked(sendFiles).mockImplementation((_d, _to, _files, e) => {
     events = e;
-    return { offer, cancel: vi.fn() };
+    return { offer, cancel: vi.fn(), resume: vi.fn() };
   });
   const { result } = render();
   act(() => {
@@ -115,6 +119,34 @@ test('a completed send is logged with its file hashes, then reported', () => {
     ],
   });
   expect(hooks.onHistory).toHaveBeenCalledExactlyOnceWith(entry);
+});
+
+test('a send that loses its channel waits in the list as interrupted, then resumes', () => {
+  let events!: TransferEvents;
+  const resume = vi.fn();
+  vi.mocked(sendFiles).mockImplementation((_d, _to, _files, e) => {
+    events = e;
+    return { offer, cancel: vi.fn(), resume };
+  });
+  const { result } = render();
+  act(() => {
+    result.current.send(pixel.id, [
+      { name: 'a.txt', mime: 'text/plain', data: new ArrayBuffer(3) },
+    ]);
+  });
+  // The controller finds the device again by uuid, through the same lookup.
+  expect(vi.mocked(sendFiles).mock.calls[0][0].peerOf?.(pixel.id)).toBe(pixel);
+
+  act(() => events.onInterrupted?.());
+  const [view] = result.current.transfers;
+  expect(view.status).toBe('interrupted');
+  expect(isEnded(view)).toBe(false); // the list, not the notifications
+  expect(loadHistory(storage)).toEqual([]);
+
+  act(() => result.current.resume(OFFER_ID));
+  expect(resume).toHaveBeenCalledOnce();
+  act(() => events.onProgress?.({ percent: 50, speed: 1, secondsLeft: 1 }));
+  expect(result.current.transfers[0].status).toBe('sending');
 });
 
 function offerIn(trusted = true) {
@@ -201,7 +233,7 @@ test('nothing is logged for a device it never knew', () => {
   let events!: TransferEvents;
   vi.mocked(sendFiles).mockImplementation((_d, _to, _files, e) => {
     events = e;
-    return { offer, cancel: vi.fn() };
+    return { offer, cancel: vi.fn(), resume: vi.fn() };
   });
   const { result } = render(() => undefined);
   act(() => {

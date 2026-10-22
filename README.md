@@ -175,8 +175,10 @@ src/
   transfer/             framing (chunker), the send/receive engine with
                         back-pressure + progress + SHA-256 while streaming
                         (transfer, @noble/hashes), offers (controller, at most
-                        100 files), useTransfers (send/accept/decline/cancel,
-                        logs history; formatBytes), compression stub
+                        100 files; a lost channel interrupts and resumes with
+                        the same device for 10 min), useTransfers
+                        (send/accept/decline/cancel/resume, logs history;
+                        formatBytes), compression stub
                         (ArrayBuffer only)
   cloud/                CloudGateway + SessionManager over FirestorePort/AuthPort;
                         data selector + React Query hooks (dataSelector.useQuery.ts)

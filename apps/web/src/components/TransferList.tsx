@@ -13,6 +13,8 @@ type Props = {
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onCancel: (id: string) => void;
+  /** An interrupted send: try now (it also resumes on its own). */
+  onResume: (id: string) => void;
 };
 
 /** UC-10's happy ending gets one burst, in the app's palette. Off when the
@@ -153,6 +155,63 @@ function OfferCard({
   );
 }
 
+/** The channel dropped: it keeps its place and progress until it resumes on
+ * its own (the sender re-offers) or someone cancels. Only the sender, who has
+ * the file, can resume. */
+function Interrupted({
+  transfer: t,
+  who,
+  onResume,
+  onCancel,
+}: {
+  transfer: TransferView;
+  who: string;
+  onResume: (id: string) => void;
+  onCancel: (id: string) => void;
+}) {
+  const out = t.direction === 'out';
+  return (
+    <div className="row transfer-card">
+      <span className="percent">
+        {Math.floor(t.percent)}
+        <small>%</small>
+      </span>
+      <div className="row-body">
+        <p className="name">{out ? `To ${who}` : `From ${who}`}</p>
+        <p role="status" className="meta interrupted">
+          {out
+            ? `Interrupted · resumes when ${who} is back`
+            : `Interrupted · waiting for ${who}`}
+        </p>
+        <p className="meta">
+          {formatBytes(doneBytes(t))} of {formatBytes(t.totalBytes)} ·{' '}
+          {currentFile(t)}
+        </p>
+        <progress
+          className="progress"
+          max={100}
+          value={t.percent}
+          aria-label={`${currentFile(t)} progress`}
+        />
+      </div>
+      <div className="row-actions">
+        {out ? (
+          <button
+            type="button"
+            className="link accept"
+            onClick={() => onResume(t.id)}
+          >
+            resume
+          </button>
+        ) : null}
+        <button type="button" className="link" onClick={() => onCancel(t.id)}>
+          cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Incoming offers to answer as sheets; running and waiting transfers stay
  * in the list, so the Nearby list is never lost (§10.3). Ended ones are in
  * the NotificationBell. */
@@ -162,6 +221,7 @@ export default function TransferList({
   onAccept,
   onDecline,
   onCancel,
+  onResume,
 }: Props) {
   const offers = transfers.filter(t => t.status === 'offered');
   const rest = transfers.filter(t => t.status !== 'offered' && !isEnded(t));
@@ -202,7 +262,14 @@ export default function TransferList({
               const size = formatBytes(t.totalBytes);
               return (
                 <li key={t.id} className="transfer">
-                  {running(t) ? (
+                  {t.status === 'interrupted' ? (
+                    <Interrupted
+                      transfer={t}
+                      who={who}
+                      onResume={onResume}
+                      onCancel={onCancel}
+                    />
+                  ) : running(t) ? (
                     // Figure 29e: big percentage, bytes of bytes, speed, time
                     // left, the file being moved, and a way out.
                     <div className="row transfer-card">

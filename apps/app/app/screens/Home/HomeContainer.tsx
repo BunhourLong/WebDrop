@@ -34,10 +34,8 @@ export default function HomeContainer() {
   const [sendError, setSendError] = useState<string>();
   const { rename, pair, redeemPin, closePairing, markUsed, link, ...room } =
     useRoom(environment.SIGNALLING_URL, device, storage, cloud?.roomHooks);
-  const { transfers, send, accept, decline, cancel, dismiss } = useTransfers(
-    link,
-    createPeer,
-    {
+  const { transfers, send, accept, decline, cancel, resume, dismiss } =
+    useTransfers(link, createPeer, {
       iceServers: environment.ICE_SERVERS,
       onFile: (file: OfferedFile, data: ArrayBuffer) => {
         saveReceived(file.name, data).catch(e =>
@@ -53,8 +51,7 @@ export default function HomeContainer() {
         const peer = room.peers.find(p => p.id === peerId);
         if (peer) markUsed(peer.deviceUuid);
       },
-    },
-  );
+    });
 
   // Toast: a transfer that ended well or broke (pairing has its own sheet).
   const [toast, setToast] = useState<ToastNote>();
@@ -104,6 +101,7 @@ export default function HomeContainer() {
           onAccept: accept,
           onDecline: decline,
           onCancel: cancel,
+          onResume: resume,
           onDismiss: dismiss,
         }}
       />

@@ -106,7 +106,8 @@ describe('sender → receiver', () => {
     expect(frames.map(f => f?.kind)).toEqual(['chunk', 'done']);
   });
 
-  it('ends CHANNEL_LOST when the channel closes mid-send', async () => {
+  it('stops without ending when the channel closes mid-send', async () => {
+    // The controller decides: interrupted (resumable) or CHANNEL_LOST.
     const onEnd = vi.fn();
     const channel: Channel = {
       bufferedAmount: 0,
@@ -118,7 +119,7 @@ describe('sender → receiver', () => {
     await createSender(channel, [{ fileId: ids[0], data: bytes(10) }], {
       onEnd,
     }).start();
-    expect(onEnd).toHaveBeenCalledWith('CHANNEL_LOST');
+    expect(onEnd).not.toHaveBeenCalled();
   });
 
   it('stops sending when the receiver cancels', async () => {
@@ -146,6 +147,154 @@ describe('sender → receiver', () => {
     s.receive(encodeFrame({ kind: 'done', sha256: [] }));
     expect(onProgress).not.toHaveBeenCalled();
     expect(onEnd.mock.calls).toEqual([['cancelled']]);
+  });
+});
+
+describe('resume after the channel drops', () => {
+  const size = 20 * 1_048_576; // 320 chunks
+  const big = () => {
+    const out = new Uint8Array(size);
+    for (let i = 0; i < size; i++) out[i] = (i * 7) % 251;
+    return out.buffer;
+  };
+
+  /** A link that goes down after the receiver has `cut` chunks. */
+  function droppingLink(data: ArrayBuffer, cut: number) {
+    let up = true;
+    let dropped = false;
+    const sent: number[] = [];
+    const ends = { sender: '', receiver: '' };
+    let got: ArrayBuffer | undefined;
+    let senderEnded!: () => void;
+    const senderDone = new Promise<void>(r => (senderEnded = r));
+    let sender: ReturnType<typeof createSender>;
+    const receiver = createReceiver(
+      {
+        bufferedAmount: 0,
+        drained: async () => {},
+        send: b => {
+          if (!up) throw new Error('data channel not open');
+          sender.receive(b);
+        },
+      },
+      offerOf([size]),
+      { onFile: (_, d) => (got = d), onEnd: o => (ends.receiver = o) },
+    );
+    sender = createSender(
+      {
+        bufferedAmount: 0,
+        drained: async () => {},
+        send: b => {
+          if (!up) throw new Error('data channel not open');
+          const frame = decodeFrame(b);
+          if (frame?.kind === 'chunk') sent.push(frame.index);
+          receiver.receive(b);
+          if (!dropped && frame?.kind === 'chunk' && frame.index === cut - 1) {
+            dropped = true;
+            up = false;
+          }
+        },
+      },
+      [{ fileId: ids[0], data }],
+      {
+        onEnd: o => {
+          ends.sender = o;
+          senderEnded();
+        },
+      },
+    );
+    /** A new channel: the receiver says where it is. */
+    const reconnect = () => {
+      up = true;
+      sent.length = 0;
+      receiver.resume();
+    };
+    return { sender, sent, ends, got: () => got, senderDone, reconnect };
+  }
+
+  it.each([
+    [160, 160], // on a checkpoint: nothing is sent twice
+    [165, 160], // between: back to the 1 MB checkpoint, repeats ignored
+  ])(
+    'a 20 MB file cut after %i chunks resumes from %i and arrives whole',
+    async (cut, from) => {
+      const data = big();
+      const t = droppingLink(data, cut);
+
+      await t.sender.start();
+      expect(t.ends).toEqual({ sender: '', receiver: '' });
+
+      t.reconnect();
+      await t.senderDone;
+
+      expect(t.sent[0]).toBe(from);
+      expect(t.sent).toHaveLength(320 - from);
+      expect(t.ends).toEqual({ sender: 'done', receiver: 'done' });
+      // toEqual walks 20 M indexes and runs out of memory; a digest won't.
+      const digest = (b: ArrayBuffer) => bytesToHex(sha256(new Uint8Array(b)));
+      expect(digest(t.got()!)).toBe(digest(data));
+    },
+  );
+
+  const token = ids[1];
+
+  it('ignores a resume point it never sent', () => {
+    const { channel, frames } = recorder();
+    const s = createSender(
+      channel,
+      [{ fileId: ids[0], data: bytes(20 * CHUNK_SIZE) }],
+      { onEnd: () => {} },
+    );
+    for (const [file, chunk] of [
+      [0, 16], // nothing sent yet: no checkpoint there
+      [0, 500], // past the file's 20 chunks
+      [1, 0], // file 0 isn't done
+      [5, 0], // no such file
+    ]) {
+      s.receive(encodeFrame({ kind: 'resume', file, chunk, token }));
+    }
+    expect(frames).toEqual([]);
+  });
+
+  it("only the first channel's receiver can resume it (its token)", () => {
+    const { channel, frames } = recorder();
+    const onEnd = vi.fn();
+    const s = createSender(channel, [{ fileId: ids[0], data: bytes(10) }], {
+      onEnd,
+    });
+    const resume = (t: string) =>
+      s.receive(encodeFrame({ kind: 'resume', file: 0, chunk: 0, token: t }));
+
+    resume(token);
+    resume(token); // the same receiver, again: fine
+    expect(onEnd).not.toHaveBeenCalled();
+    const sent = frames.length;
+
+    // Someone else claiming that device, or the receiver after a reload
+    // (its chunks are gone): no bytes, and no channel left hanging.
+    resume(ids[0]);
+    expect(frames.slice(sent)).toEqual([{ kind: 'cancel' }]);
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith('cancelled');
+  });
+
+  it('a resume stops the loop still waiting on the old channel', async () => {
+    let drain!: () => void;
+    const { channel, frames } = recorder();
+    Object.assign(channel, { bufferedAmount: HIGH_WATER + 1 });
+    channel.drained = () => new Promise<void>(r => (drain = r));
+    const s = createSender(channel, [{ fileId: ids[0], data: bytes(10) }], {
+      onEnd: () => {},
+    });
+    const first = s.start(); // parked: the old channel never drains
+
+    Object.assign(channel, { bufferedAmount: 0 });
+    s.receive(encodeFrame({ kind: 'resume', file: 0, chunk: 0, token }));
+    const sent = frames.length;
+    drain();
+    await first;
+
+    expect(sent).toBe(2); // chunk + done from the new loop
+    expect(frames).toHaveLength(sent); // the old one sent nothing more
   });
 });
 

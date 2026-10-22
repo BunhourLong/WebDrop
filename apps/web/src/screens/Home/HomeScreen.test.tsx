@@ -304,6 +304,7 @@ const transferControls = () => ({
   onAccept: vi.fn(),
   onDecline: vi.fn(),
   onCancel: vi.fn(),
+  onResume: vi.fn(),
   onDismiss: vi.fn(),
 });
 
