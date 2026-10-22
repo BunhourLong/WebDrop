@@ -57,7 +57,8 @@ function relay() {
 /**
  * Fake peers that connect once each side has added a remote candidate. Like
  * real WebRTC, a candidate is gathered during setLocalDescription and adding
- * one before the remote description throws.
+ * one before the remote description throws, and a message still buffered
+ * (`bufferedAmount`) when either end closes is lost.
  */
 function network() {
   const peers: FakePeer[] = [];
@@ -66,7 +67,7 @@ function network() {
   const wire = { tamper: (data: ArrayBuffer) => data };
   class FakePeer implements Peer {
     state = 'new' as const;
-    bufferedAmount = 0;
+    bufferedAmount = 0; // bytes sent, not yet delivered
     remote = false;
     candidates = 0;
     closed = false;
@@ -113,8 +114,13 @@ function network() {
     }
     send(data: ArrayBuffer) {
       if (this.closed || !this.other) throw new Error('data channel not open');
-      if (this.other.closed) return; // lost on the way
-      this.other.handlers.onData?.(wire.tamper(data));
+      const other = this.other;
+      this.bufferedAmount += data.byteLength;
+      queueMicrotask(() => {
+        this.bufferedAmount -= data.byteLength;
+        if (this.closed || other.closed) return; // lost on the way
+        other.handlers.onData?.(wire.tamper(data));
+      });
     }
     /** Only this end notices the channel is gone (yet). */
     closeHere() {
@@ -145,6 +151,12 @@ const file = (n: number) => ({
   data: Uint8Array.from({ length: n }, (_, i) => i % 251).buffer,
 });
 const settle = () => new Promise(r => setTimeout(r, 0));
+/** toEqual on a 3 MB Uint8Array walks it element by element: seconds on CI. */
+const sameBytes = (a: ArrayBuffer, b: ArrayBuffer) => {
+  const x = new Uint8Array(a);
+  const y = new Uint8Array(b);
+  return x.length === y.length && x.every((v, i) => v === y[i]);
+};
 
 describe('sendFiles / onIncomingTransfer', () => {
   it('offer → accept → the file arrives; both end done and clean up', async () => {
@@ -357,6 +369,7 @@ describe('drop (REQ-21)', () => {
     sendFiles({ ...deps, client: A }, 'B', [file(10)], { onEnd: senderEnd });
     await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS - 1);
     expect(senderEnd).not.toHaveBeenCalled();
+    expect(net.peers[1].closed).toBe(true); // nothing buffered to wait for
     await vi.advanceTimersByTimeAsync(1);
     vi.useRealTimers();
 
@@ -458,7 +471,7 @@ describe('resume after the channel drops', () => {
     await vi.waitFor(() => expect(t.ends.sort()).toEqual(['A:done', 'B:done']));
 
     expect(t.offered).toHaveBeenCalledOnce(); // no second prompt
-    expect(new Uint8Array(t.got[0])).toEqual(new Uint8Array(t.sent.data));
+    expect(sameBytes(t.got[0], t.sent.data)).toBe(true);
     expect(t.net.peers.every(p => p.closed)).toBe(true);
     expect(t.listening()).toBe(1); // only B's onIncomingTransfer
   });
@@ -491,7 +504,7 @@ describe('resume after the channel drops', () => {
     vi.useRealTimers();
 
     expect(t.ends.sort()).toEqual(['A:done', 'B:done']);
-    expect(new Uint8Array(t.got[0])).toEqual(new Uint8Array(t.sent.data));
+    expect(sameBytes(t.got[0], t.sent.data)).toBe(true);
   });
 
   it('ends CHANNEL_LOST on both sides when the device stays away', async () => {
@@ -544,7 +557,7 @@ describe('resume after the channel drops', () => {
 
     expect(t.ends.sort()).toEqual(['A:done', 'B:done']);
     expect(t.offered).toHaveBeenCalledOnce();
-    expect(new Uint8Array(t.got[0])).toEqual(new Uint8Array(t.sent.data));
+    expect(sameBytes(t.got[0], t.sent.data)).toBe(true);
   });
 
   it('retargets to a new socket id it heard of while the old channel was up', async () => {
@@ -602,6 +615,43 @@ describe('resume after the channel drops', () => {
       expect(t.ends.sort()).toEqual(['A:HASH_MISMATCH', 'B:HASH_MISMATCH']),
     );
     expect(t.interrupted).toEqual([]);
+  });
+
+  // The cancel frame waits behind buffered chunks: closing at once lost it,
+  // and the other side sat interrupted for the whole resume hold.
+  it.each([
+    ['the sender', 'out'],
+    ['the receiver', 'in'],
+  ] as const)(
+    'a cancel from %s mid-transfer ends cancelled on both sides',
+    async (_, side) => {
+      const t = dropped({
+        cut: () => (side === 'out' ? t.out.cancel() : t.cancelIn()),
+      });
+      await vi.waitFor(() =>
+        expect(t.ends.sort()).toEqual(['A:cancelled', 'B:cancelled']),
+      );
+
+      expect(t.interrupted).toEqual([]);
+      expect(t.net.peers.every(p => p.closed)).toBe(true);
+    },
+  );
+
+  it('closes OPEN_TIMEOUT_MS after a cancel the other side never reads', async () => {
+    vi.useFakeTimers();
+    const t = dropped({
+      cut() {
+        t.net.wire.tamper = () => new ArrayBuffer(0); // unreadable from here
+        t.out.cancel();
+      },
+    });
+    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS - 1);
+    expect(t.ends).toEqual(['A:cancelled']);
+    expect(t.net.peers[0].closed).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(t.net.peers[0].closed).toBe(true);
   });
 
   it('cancel while interrupted ends cancelled and frees the pair', async () => {

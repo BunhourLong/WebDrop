@@ -134,7 +134,12 @@ function link(
   client.socket.on('signal:ice-candidate', onIce);
   client.socket.on('room:peers', onPeers);
 
-  /** `keepOpen`: the receiver's last `done` must reach the sender, who closes. */
+  /**
+   * `keepOpen`: our last frame (`done`, `cancel`) is still buffered and
+   * closing drops it; the other side closes once it reads it, else we do
+   * after OPEN_TIMEOUT_MS. shortcut: a buffer slower than that to drain
+   * (~1 MB over a slow relay) still loses it; wait on bufferedAmount if so.
+   */
   function finish(outcome: TransferOutcome, keepOpen = false) {
     if (ended) return;
     ended = true;
@@ -142,7 +147,8 @@ function link(
     busy.delete(remote);
     client.socket.off('signal:ice-candidate', onIce);
     client.socket.off('room:peers', onPeers);
-    if (!keepOpen) peer.close();
+    if (keepOpen && opened) setTimeout(() => peer.close(), OPEN_TIMEOUT_MS);
+    else peer.close();
     handlers.onEnd(outcome);
   }
 
@@ -203,6 +209,7 @@ export function sendFiles(
   let ended = false;
   let hold: ReturnType<typeof setTimeout> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let cancelling = false; // ours: the frame must reach the other side
 
   const sender = createSender(
     current(() => conn),
@@ -210,7 +217,8 @@ export function sendFiles(
     {
       onProgress: events.onProgress,
       onHashes: events.onHashes,
-      onEnd: outcome => (conn ? conn.finish(outcome) : end(outcome)),
+      onEnd: outcome =>
+        conn ? conn.finish(outcome, cancelling) : end(outcome),
     },
   );
 
@@ -313,7 +321,14 @@ export function sendFiles(
 
   attempt();
   if (device) client.socket.on('room:peers', onPeers);
-  return { offer, cancel: () => sender.cancel(), resume };
+  return {
+    offer,
+    cancel() {
+      cancelling = true;
+      sender.cancel();
+    },
+    resume,
+  };
 }
 
 /** Calls `handler` for each transfer offered to us; returns the unsubscribe. */
@@ -369,19 +384,22 @@ export function onIncomingTransfer(
         let opened = false;
         let ended = false;
         let hold: ReturnType<typeof setTimeout> | undefined;
+        let cancelling = false;
 
         const receiver = createReceiver(
           current(() => conn),
           offer,
           {
             ...events,
-            // Kept open for its last frame (`done` / `error`): the sender
-            // closes once it reads it.
+            // Kept open for its last frame (`done` / `error` / `cancel`):
+            // the sender closes once it reads it.
             onEnd: outcome =>
               conn
                 ? conn.finish(
                     outcome,
-                    outcome === 'done' || outcome === 'HASH_MISMATCH',
+                    outcome === 'done' ||
+                      outcome === 'HASH_MISMATCH' ||
+                      cancelling,
                   )
                 : end(outcome),
           },
@@ -437,7 +455,12 @@ export function onIncomingTransfer(
             // Busy with that device: its next re-offer tries again.
           }
         });
-        return { cancel: () => receiver.cancel() };
+        return {
+          cancel() {
+            cancelling = true;
+            receiver.cancel();
+          },
+        };
       },
     });
   };
