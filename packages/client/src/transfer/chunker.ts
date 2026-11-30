@@ -10,6 +10,7 @@
  *   resume    5 | file u32 | chunk u32 | token (36 ASCII)   (receiver → sender on
  *                 each channel: files before `file` are whole, `chunk` chunks of
  *                 that one are in; the token is the receiver's, the same every time)
+ *   paced     6 (receiver → sender, before resume: keep ≤ 2 MB ahead of me)
  *
  * ArrayBuffer only (no TextEncoder/TextDecoder): the same code runs on Hermes.
  */
@@ -35,7 +36,8 @@ export type Frame =
   | { kind: 'done'; sha256: string[] }
   | { kind: 'cancel' }
   | { kind: 'error'; code: TransferError }
-  | { kind: 'resume'; file: number; chunk: number; token: string };
+  | { kind: 'resume'; file: number; chunk: number; token: string }
+  | { kind: 'paced-receive' };
 
 const KINDS = [
   'chunk',
@@ -44,6 +46,7 @@ const KINDS = [
   'cancel',
   'error',
   'resume',
+  'paced-receive',
 ] as const;
 const ID_LENGTH = 36; // a UUID string
 const CHUNK_HEADER = 1 + ID_LENGTH + 4 + 4;
@@ -144,6 +147,8 @@ export function decodeFrame(buffer: ArrayBuffer): Frame | undefined {
     }
     case 'cancel':
       return { kind: 'cancel' };
+    case 'paced-receive':
+      return bytes.length === 1 ? { kind: 'paced-receive' } : undefined;
     case 'error': {
       const code = TRANSFER_ERRORS[bytes[1]];
       return code && { kind: 'error', code };

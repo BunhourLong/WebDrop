@@ -8,8 +8,13 @@ import {
   type OfferedFile,
 } from '@webdrop/client';
 import { environment } from '@environments/environment';
-import { saveReceived } from 'services/files/save';
-import { readPicked, type PickedFile } from 'services/files/pick';
+import {
+  placeOf,
+  receiveTo,
+  rememberSaved,
+  showFolder,
+} from 'services/files/save';
+import { sendable, type PickedFile } from 'services/files/pick';
 import { cloud } from 'services/firebase';
 import { storage } from 'services/storage/storage';
 import { createPeer } from 'services/webrtc/peer';
@@ -32,16 +37,29 @@ export default function HomeContainer() {
   // rename is picked up.
   const [device] = useState(() => loadDevice(storage, FRESH));
   const [sendError, setSendError] = useState<string>();
+  const [toast, setToast] = useState<ToastNote>();
   const { rename, pair, redeemPin, closePairing, markUsed, link, ...room } =
     useRoom(environment.SIGNALLING_URL, device, storage, cloud?.roomHooks);
   const { transfers, send, accept, decline, cancel, resume, dismiss } =
     useTransfers(link, createPeer, {
       iceServers: environment.ICE_SERVERS,
-      onFile: (file: OfferedFile, data: ArrayBuffer) => {
-        saveReceived(file.name, data).catch(e =>
-          setSendError(e instanceof Error ? e.message : 'Could not save file'),
-        );
-      },
+      // A phone's JS takes chunks in slower than a sender can push them.
+      paceReceive: true,
+      open: (file: OfferedFile, _from: string, offerId: string) =>
+        receiveTo(file.name, setSendError, saved => {
+          rememberSaved(storage, offerId, file.name, saved); // for History
+          setToast({
+            message: `Saved ${saved.name} to ${placeOf(saved.folder)}`,
+            kind: 'success',
+            action: {
+              label: 'Show in Files',
+              onPress: () =>
+                showFolder(saved.folder).catch(() =>
+                  setSendError('Could not open Files'),
+                ),
+            },
+          });
+        }),
       // Each finished transfer goes to local history, then to the cloud
       // when there is a session.
       storage,
@@ -54,7 +72,6 @@ export default function HomeContainer() {
     });
 
   // Toast: a transfer that ended well or broke (pairing has its own sheet).
-  const [toast, setToast] = useState<ToastNote>();
   const hideToast = useCallback(() => setToast(undefined), []);
   const labelOf = (id: string) =>
     room.peers.find(p => p.id === id)?.label ?? 'the other device';
@@ -73,13 +90,7 @@ export default function HomeContainer() {
   const onSend = async (peer: string, files: PickedFile[]) => {
     setSendError(undefined);
     try {
-      const outgoing = await Promise.all(
-        files.map(async f => ({
-          name: f.name,
-          mime: f.mime,
-          data: await readPicked(f),
-        })),
-      );
+      const outgoing = await Promise.all(files.map(sendable));
       setSendError(send(peer, outgoing));
     } catch (e) {
       setSendError(e instanceof Error ? e.message : 'Could not read file');
@@ -105,7 +116,12 @@ export default function HomeContainer() {
           onDismiss: dismiss,
         }}
       />
-      <Toast message={toast?.message} kind={toast?.kind} onHide={hideToast} />
+      <Toast
+        message={toast?.message}
+        kind={toast?.kind}
+        action={toast?.action}
+        onHide={hideToast}
+      />
     </>
   );
 }

@@ -385,7 +385,7 @@ describe('receiver', () => {
     expect(frames.at(-1)).toEqual({ kind: 'error', code: 'HASH_MISMATCH' });
   });
 
-  it('sends progress back at most every 250 ms', () => {
+  it('reports the tail of a burst after the 250 ms sampling interval', () => {
     vi.useFakeTimers();
     const { channel, frames } = recorder();
     const onProgress = vi.fn();
@@ -399,8 +399,10 @@ describe('receiver', () => {
     r.receive(chunks[0]); // t = 0: first sample
     vi.advanceTimersByTime(100);
     r.receive(chunks[1]); // too soon
-    vi.advanceTimersByTime(150);
-    r.receive(chunks[2]); // t = 250
+    vi.advanceTimersByTime(149);
+    r.receive(chunks[2]); // t = 249: reported when the 250 ms are up
+    expect(onProgress).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
 
     const progress = frames.filter(f => f?.kind === 'progress');
     expect(progress).toHaveLength(2);
@@ -460,5 +462,117 @@ describe('onHashes (transfer history)', () => {
     });
     r.receive(encodeFrame({ kind: 'done', sha256: ['00'] }));
     expect(onHashes).not.toHaveBeenCalled();
+  });
+});
+
+describe('streaming (large files)', () => {
+  const hex = (b: ArrayBuffer) => bytesToHex(sha256(new Uint8Array(b)));
+  /** A sink that records writes, and hashes like native code would. */
+  const sinkFor = (nativeHash?: (b: ArrayBuffer) => string) => {
+    const written: Uint8Array[] = [];
+    const all = () => {
+      const out = new Uint8Array(written.reduce((n, w) => n + w.length, 0));
+      written.reduce((at, w) => (out.set(w, at), at + w.length), 0);
+      return out.buffer;
+    };
+    const sink = {
+      write: vi.fn(async (d: ArrayBuffer) => {
+        await Promise.resolve(); // async, like a disk write
+        written.push(new Uint8Array(d));
+      }),
+      sha256: nativeHash && (async () => nativeHash(all())),
+      save: vi.fn(async () => {}),
+      discard: vi.fn(),
+    };
+    return { sink, all };
+  };
+
+  function streamed(size: number, nativeHash?: (b: ArrayBuffer) => string) {
+    const data = bytes(size);
+    const { sink, all } = sinkFor(nativeHash);
+    const ends = { sender: '', receiver: '' };
+    let sender: ReturnType<typeof createSender>;
+    const receiver = createReceiver(
+      { bufferedAmount: 0, send: b => sender.receive(b), drained: async () => {} },
+      offerOf([size]),
+      { open: () => sink, onEnd: o => (ends.receiver = o) },
+    );
+    const read = vi.fn(async (start: number, end: number) => data.slice(start, end));
+    sender = createSender(
+      { bufferedAmount: 0, send: b => receiver.receive(b), drained: async () => {} },
+      [{ fileId: ids[0], size, read, sha256: nativeHash && hex(data) }],
+      { onEnd: o => (ends.sender = o) },
+    );
+    receiver.resume(); // the receiver opens with where it is: the start
+    return { data, sink, all, ends, read };
+  }
+
+  it('reads a block at a time and writes the checked file to the sink', async () => {
+    const size = 3 * 1024 * 1024 + 5; // three 1 MB blocks and a tail
+    const { data, sink, all, ends, read } = streamed(size);
+    await vi.waitFor(() => expect(ends.receiver).toBe('done'));
+    expect(ends.sender).toBe('done');
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(new Uint8Array(all())).toEqual(new Uint8Array(data));
+    expect(sink.save).toHaveBeenCalledOnce();
+    expect(sink.discard).not.toHaveBeenCalled();
+  });
+
+  it('checks with the native hashes on both sides', async () => {
+    const { sink, ends } = streamed(CHUNK_SIZE + 7, hex);
+    await vi.waitFor(() => expect(ends.receiver).toBe('done'));
+    expect(sink.save).toHaveBeenCalledOnce();
+  });
+
+  it('discards, never saves, a file whose native hash is wrong', async () => {
+    const { sink, ends } = streamed(CHUNK_SIZE + 7, () => 'bad');
+    await vi.waitFor(() => expect(ends.receiver).toBe('HASH_MISMATCH'));
+    expect(ends.sender).toBe('HASH_MISMATCH');
+    expect(sink.save).not.toHaveBeenCalled();
+    expect(sink.discard).toHaveBeenCalledOnce();
+  });
+
+  it('cancels when a write fails, keeping nothing', async () => {
+    const { sink } = sinkFor();
+    sink.write.mockRejectedValue(new Error('disk full'));
+    const onEnd = vi.fn();
+    const { channel, frames } = recorder();
+    const r = createReceiver(channel, offerOf([10]), { open: () => sink, onEnd });
+    [...chunksOf(ids[0], bytes(10))].forEach(c => r.receive(encodeFrame(c)));
+    await vi.waitFor(() => expect(onEnd).toHaveBeenCalledWith('cancelled'));
+    expect(frames.at(-1)).toEqual({ kind: 'cancel' });
+    expect(sink.discard).toHaveBeenCalledOnce();
+  });
+
+  it('cancels when the file can no longer be read whole', async () => {
+    const { channel, frames } = recorder();
+    const onEnd = vi.fn();
+    const s = createSender(
+      channel,
+      [{ fileId: ids[0], size: 100, read: async () => new ArrayBuffer(40) }],
+      { onEnd },
+    );
+    await s.start();
+    expect(onEnd).toHaveBeenCalledWith('cancelled');
+    expect(frames).toEqual([{ kind: 'cancel' }]);
+  });
+
+  it('keeps at most 2 MB ahead of a receiver that paces', async () => {
+    const { channel, frames } = recorder();
+    const s = createSender(
+      channel,
+      [{ fileId: ids[0], data: bytes(2 * 1024 * 1024 + 1) }],
+      { onEnd: () => {} },
+    );
+    s.receive(encodeFrame({ kind: 'paced-receive' }));
+    const sending = s.start();
+    await Promise.resolve();
+    expect(frames).toHaveLength(32); // 2 MB of chunks, then it waits
+    s.receive(
+      encodeFrame({ kind: 'progress', percent: 25, speed: 1, secondsLeft: 1 }),
+    );
+    await sending;
+    expect(frames.at(-2)).toMatchObject({ kind: 'chunk', index: 32 });
+    expect(frames.at(-1)).toMatchObject({ kind: 'done' });
   });
 });

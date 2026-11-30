@@ -1,0 +1,44 @@
+diff --git a/node_modules/react-native-fs/RNFSManager.m b/node_modules/react-native-fs/RNFSManager.m
+--- a/node_modules/react-native-fs/RNFSManager.m
++++ b/node_modules/react-native-fs/RNFSManager.m
+@@ -294,8 +294,8 @@
+ }
+ 
+ RCT_EXPORT_METHOD(read:(NSString *)filepath
+-                  length: (NSInteger *)length
+-                  position: (NSInteger *)position
++                  length: (double)length
++                  position: (double)position
+                   resolver:(RCTPromiseResolveBlock)resolve
+                   rejecter:(RCTPromiseRejectBlock)reject)
+ {
+@@ -324,16 +324,16 @@
+     }
+ 
+     // Seek to the position if there is one.
+-    [file seekToFileOffset: (int)position];
++    [file seekToFileOffset: (unsigned long long)position];
+ 
+     NSData *content;
+-    if ((int)length > 0) {
+-        content = [file readDataOfLength: (int)length];
++    if (length > 0) {
++        content = [file readDataOfLength: (NSUInteger)length];
+     } else {
+         content = [file readDataToEndOfFile];
+     }
+ 
+-    NSString *base64Content = [content base64EncodedStringWithOptions:NSDataBase64EncodingEndLineWithLineFeed];
++    NSString *base64Content = [content base64EncodedStringWithOptions:0];
+ 
+     resolve(base64Content);
+ }
+@@ -361,7 +361,7 @@
+     return reject(@"EISDIR", @"EISDIR: illegal operation on a directory, read", nil);
+   }
+ 
+-  NSData *content = [[NSFileManager defaultManager] contentsAtPath:filepath];
++  NSData *content = [NSData dataWithContentsOfFile:filepath options:NSDataReadingMappedIfSafe error:nil];
+ 
+   NSArray *keys = [NSArray arrayWithObjects:@"md5", @"sha1", @"sha224", @"sha256", @"sha384", @"sha512", nil];
+ 

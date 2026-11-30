@@ -17,7 +17,6 @@ import { uuidV4 } from '../device';
 import type { Peer } from '../peer';
 import {
   CHUNK_SIZE,
-  chunksOf,
   decodeFrame,
   encodeFrame,
   type Frame,
@@ -26,6 +25,8 @@ import {
 
 export const HIGH_WATER = 1_048_576;
 export const LOW_WATER = 262_144;
+/** Bound the data queued ahead of a phone's receiving JavaScript. */
+const PACED_WINDOW = 2 * 1024 * 1024;
 export const SAMPLE_MS = 250;
 export const ALPHA = 0.3;
 /** A resume restarts at a hash checkpoint: every 1 MB, so ≤ 15 chunks repeat. */
@@ -66,6 +67,47 @@ export interface TransferEvents {
   onEnd(outcome: TransferOutcome): void;
 }
 
+/**
+ * A file to send: in memory (`data`), or read a block at a time as it is
+ * sent (`read`), so a large file never has to fit in memory.
+ */
+export type SourceFile = {
+  /** Its SHA-256 (hex) from native code: no JS hashing while sending. */
+  sha256?: string;
+} & (
+  | { data: ArrayBuffer }
+  | { size: number; read(start: number, end: number): Promise<ArrayBuffer> }
+);
+
+export const sizeOf = (f: SourceFile) =>
+  'data' in f ? f.data.byteLength : f.size;
+
+/**
+ * Where a received file streams to, so it never has to fit in memory.
+ * Nothing reaches the user before `save` (CO-8).
+ */
+export interface FileSink {
+  /** Called in order, one at a time. */
+  write(data: ArrayBuffer): Promise<void>;
+  /** The written bytes' SHA-256 (hex) by native code; omit to hash in JS. */
+  sha256?(): Promise<string>;
+  /** Checked whole: hand it to the user. */
+  save(): Promise<void>;
+  /** Not saved (cancelled, lost, bad hash): drop what was written. */
+  discard(): void;
+}
+
+export type ReceiverEvents = TransferEvents & {
+  /** A phone: ask the sender to bound what it queues ahead of us. */
+  paceReceive?: boolean;
+} & (
+    | {
+        /** CO-8: the only place a file is handed over, whole, in memory. */
+        onFile(file: OfferedFile, data: ArrayBuffer): void;
+      }
+    | { open(file: OfferedFile): FileSink }
+  );
+
 export interface Transfer {
   receive(data: ArrayBuffer): void;
   /** Tells the other side and drops partial data; a no-op once ended. */
@@ -98,43 +140,103 @@ function endpoint(channel: Channel, events: TransferEvents) {
 
 export function createSender(
   channel: Channel,
-  files: { fileId: string; data: ArrayBuffer }[],
+  files: ({ fileId: string } & SourceFile)[],
   events: TransferEvents,
 ): Transfer & { start(): Promise<void> } {
-  const self = endpoint(channel, events);
-  const digests: string[] = [];
+  const self = endpoint(channel, {
+    onEnd(outcome) {
+      pause();
+      events.onEnd(outcome);
+    },
+  });
+  const prehashed = files.length > 0 && files.every(f => f.sha256);
+  const digests: string[] = prehashed ? files.map(f => f.sha256!) : [];
+  const offsets = [0];
+  for (const f of files) offsets.push(offsets[offsets.length - 1] + sizeOf(f));
+  const totalBytes = offsets[files.length];
   // checkpoints[f][n]: file f's hash state before chunk n·CHECKPOINT_CHUNKS.
   const checkpoints: ReturnType<typeof sha256.create>[][] = files.map(() => []);
   let run = 0;
+  let window = Infinity; // bytes ahead of the receiver; bounded if it paces
+  let acknowledged = 0;
+  let onCredit: (() => void) | undefined;
   // The first receiver's: a later `resume` must carry it, so a socket that
   // only claims that device (deviceUuid) can't have the file re-sent to it.
   let token: string | undefined;
 
+  function pause() {
+    run++; // stops the running loop, even one parked waiting for credit
+    const ready = onCredit;
+    onCredit = undefined;
+    ready?.();
+  }
+
   async function stream(file: number, chunk: number) {
-    const mine = ++run; // a resume stops the loop of the channel before
+    pause(); // a resume stops the loop of the channel before
+    const mine = run;
     const stale = () => self.ended || run !== mine;
+    acknowledged = Math.min(
+      offsets[file] + chunk * CHUNK_SIZE,
+      offsets[file + 1] ?? totalBytes,
+    );
     try {
       for (let f = file; f < files.length; f++) {
-        const { fileId, data } = files[f];
-        const from = f === file ? chunk - (chunk % CHECKPOINT_CHUNKS) : 0;
-        // Hashed while streaming: ~3 MB/s without a JIT (Hermes), so
-        // hashing up front would freeze the app before the first chunk.
-        const hash = from
-          ? checkpoints[f][from / CHECKPOINT_CHUNKS].clone()
-          : sha256.create();
-        for (const c of chunksOf(fileId, data, from)) {
+        const source = files[f];
+        const size = sizeOf(source);
+        const totalChunks = Math.ceil(size / CHUNK_SIZE);
+        const from =
+          f !== file ? 0 : prehashed ? chunk : chunk - (chunk % CHECKPOINT_CHUNKS);
+        // Hashed while streaming (unless given): ~1 MB/s without a JIT
+        // (Hermes), so hashing up front would freeze the app.
+        const hash = prehashed
+          ? undefined
+          : from
+            ? checkpoints[f][from / CHECKPOINT_CHUNKS].clone()
+            : sha256.create();
+        let block = new ArrayBuffer(0);
+        let blockStart = 0;
+        for (let index = from; index < totalChunks; index++) {
+          const at = index * CHUNK_SIZE;
+          if (at >= blockStart + block.byteLength) {
+            // One checkpoint's worth at a time, read only as it is sent.
+            const end = Math.min(
+              size,
+              (Math.floor(index / CHECKPOINT_CHUNKS) + 1) *
+                CHECKPOINT_CHUNKS *
+                CHUNK_SIZE,
+            );
+            try {
+              block =
+                'data' in source
+                  ? source.data.slice(at, end)
+                  : await source.read(at, end);
+            } catch {
+              block = new ArrayBuffer(0);
+            }
+            if (stale()) return;
+            // Gone or changed since it was offered: nothing good can follow.
+            if (block.byteLength !== end - at) return self.cancel();
+            blockStart = at;
+          }
+          const data = block.slice(at - blockStart, at - blockStart + CHUNK_SIZE);
+          const sent = offsets[f] + at + data.byteLength;
+          while (!stale() && sent - acknowledged > window) {
+            await new Promise<void>(resolve => (onCredit = resolve));
+          }
           if (stale()) return;
           // A dead channel's drained() may never settle; a resume's new
           // loop takes over and this one just stays parked.
           if (channel.bufferedAmount > HIGH_WATER) await channel.drained();
           if (stale()) return;
-          if (c.index % CHECKPOINT_CHUNKS === 0) {
-            checkpoints[f][c.index / CHECKPOINT_CHUNKS] = hash.clone();
+          if (hash) {
+            if (index % CHECKPOINT_CHUNKS === 0) {
+              checkpoints[f][index / CHECKPOINT_CHUNKS] = hash.clone();
+            }
+            hash.update(new Uint8Array(data));
           }
-          hash.update(new Uint8Array(c.data));
-          self.post(c);
+          self.post({ kind: 'chunk', fileId: source.fileId, index, totalChunks, data });
         }
-        digests[f] = bytesToHex(hash.digest());
+        if (hash) digests[f] = bytesToHex(hash.digest());
       }
       if (stale()) return;
       events.onHashes?.(digests);
@@ -146,9 +248,12 @@ export function createSender(
 
   /** Only a point already sent: the frame comes from the other device. */
   function canResume(file: number, chunk: number) {
-    if (file > digests.length || file > files.length) return false;
+    if (file > files.length || (!prehashed && file > digests.length)) {
+      return false;
+    }
     if (file === files.length) return chunk === 0;
-    const total = Math.ceil(files[file].data.byteLength / CHUNK_SIZE);
+    const total = Math.ceil(sizeOf(files[file]) / CHUNK_SIZE);
+    if (prehashed) return chunk <= total;
     const from = chunk - (chunk % CHECKPOINT_CHUNKS);
     return (
       chunk <= total && (!from || !!checkpoints[file][from / CHECKPOINT_CHUNKS])
@@ -170,8 +275,17 @@ export function createSender(
         }
       } else if (frame?.kind === 'progress') {
         const { percent, speed, secondsLeft } = frame;
+        // The receiver's progress counts bytes it has taken in: credit.
+        const taken = Math.round((percent / 100) * totalBytes);
+        if (taken > acknowledged && taken <= totalBytes) {
+          acknowledged = taken;
+          const ready = onCredit;
+          onCredit = undefined;
+          ready?.();
+        }
         events.onProgress?.({ percent, speed, secondsLeft });
-      } else if (frame?.kind === 'done') self.end('done');
+      } else if (frame?.kind === 'paced-receive') window = PACED_WINDOW;
+      else if (frame?.kind === 'done') self.end('done');
       else if (frame?.kind === 'cancel') self.end('cancelled');
       else if (frame?.kind === 'error') self.end(frame.code);
     },
@@ -182,34 +296,49 @@ export function createSender(
 export function createReceiver(
   channel: Channel,
   offer: TransferOffer,
-  events: TransferEvents & {
-    /** CO-8: the only place a file is handed over to be saved. */
-    onFile(file: OfferedFile, data: ArrayBuffer): void;
-  },
+  events: ReceiverEvents,
 ): Transfer & { resume(): void } {
+  let saved = false;
   const self = endpoint(channel, {
     onEnd(outcome) {
-      parts.clear();
+      clearTimeout(pendingSample);
+      if (!saved) for (const e of entries) e.sink?.discard();
       events.onEnd(outcome);
     },
   });
-  // Hashed as chunks arrive, in order (the channel and relay are ordered);
-  // out of order would only ever fail the check, never pass a bad file.
-  const parts = new Map(
-    offer.files.map(file => [
-      file.fileId,
-      { file, chunks: [] as ArrayBuffer[], hash: sha256.create() },
-    ]),
-  );
+  const open = 'open' in events ? events.open : undefined;
+  // Each file's chunks arrive in order (the channel and relay are ordered):
+  // the next one expected is `count`. Streamed to a sink, or kept in memory.
+  const entries = offer.files.map(file => {
+    const sink = open?.(file);
+    return {
+      file,
+      count: 0,
+      bytes: 0,
+      chunks: [] as ArrayBuffer[],
+      sink,
+      // Hashed in JS unless the sink hashes natively (Hermes: ~1 MB/s).
+      hash: sink?.sha256 ? undefined : sha256.create(),
+    };
+  });
+  const byId = new Map(entries.map(e => [e.file.fileId, e]));
+  const totalOf = (e: (typeof entries)[number]) =>
+    Math.ceil(e.file.size / CHUNK_SIZE);
+  // Sink writes, one at a time; undefined while receiving in memory.
+  let writing: Promise<void> | undefined;
+  let finishing = false;
   const token = uuidV4(); // proves to the sender it's still us (resume)
-  let received = 0;
+  let received = 0; // taken in: written to the sink, or kept
   let samples = 0;
   let speed = 0;
   let prevBytes = 0;
   let prevT = 0;
+  let pendingSample: ReturnType<typeof setTimeout> | undefined;
 
   // DESIGN §2.2: the first sample is the baseline, v̂₁ = v₁, then EWMA.
   function sample(now: number) {
+    clearTimeout(pendingSample);
+    pendingSample = undefined;
     const v = (received - prevBytes) / ((now - prevT) / 1000);
     speed =
       samples === 0 ? 0 : samples === 1 ? v : ALPHA * v + (1 - ALPHA) * speed;
@@ -221,32 +350,73 @@ export function createReceiver(
       speed,
       secondsLeft: speed > 0 ? (offer.totalBytes - received) / speed : Infinity,
     };
-    self.post({ kind: 'progress', ...progress });
+    try {
+      self.post({ kind: 'progress', ...progress });
+    } catch {
+      return; // the channel went before a deferred report
+    }
     events.onProgress?.(progress);
   }
 
-  function finish(digests: string[]) {
-    const files: [OfferedFile, ArrayBuffer][] = [];
-    for (const [i, { file, chunks, hash }] of [...parts.values()].entries()) {
-      const count = chunks.filter(Boolean).length;
-      const size = chunks.reduce((sum, c) => sum + c.byteLength, 0);
-      if (
-        count !== Math.ceil(file.size / CHUNK_SIZE) ||
-        size !== file.size ||
-        bytesToHex(hash.digest()) !== digests[i]
-      ) {
-        self.end('HASH_MISMATCH');
-        return self.post({ kind: 'error', code: 'HASH_MISMATCH' });
-      }
-      const out = new Uint8Array(size);
-      chunks.reduce(
-        (at, c) => (out.set(new Uint8Array(c), at), at + c.byteLength),
-        0,
+  function took(bytes: number) {
+    if (self.ended) return;
+    received += bytes;
+    const now = Date.now();
+    if (samples === 0 || now - prevT >= SAMPLE_MS) sample(now);
+    else if (pendingSample === undefined) {
+      // Report the tail of a burst too: a pacing sender waits on it.
+      pendingSample = setTimeout(
+        () => sample(Date.now()),
+        SAMPLE_MS - (now - prevT),
       );
-      files.push([file, out.buffer]);
+    }
+  }
+
+  function fail(code: 'HASH_MISMATCH') {
+    self.end(code);
+    try {
+      self.post({ kind: 'error', code });
+    } catch {
+      // Channel gone; the other side ends on its own.
+    }
+  }
+
+  async function finish(digests: string[]) {
+    if (finishing) return;
+    finishing = true;
+    // Awaits only when streaming: in memory, this all runs synchronously.
+    if (writing) await writing.catch(() => {});
+    for (const [i, e] of entries.entries()) {
+      const whole = e.count === totalOf(e) && e.bytes === e.file.size;
+      const digest = !whole
+        ? ''
+        : e.hash
+          ? bytesToHex(e.hash.digest())
+          : await e.sink!.sha256!().catch(() => '');
+      if (self.ended) return; // cancelled or lost meanwhile
+      if (digest !== digests[i]) return fail('HASH_MISMATCH');
     }
     events.onHashes?.(digests);
-    for (const [file, data] of files) events.onFile(file, data);
+    for (const e of entries) {
+      if (e.sink) {
+        try {
+          await e.sink.save();
+        } catch {
+          if (!self.ended) self.cancel(); // couldn't save: nothing kept
+          return;
+        }
+        if (self.ended) return;
+      } else if ('onFile' in events) {
+        const out = new Uint8Array(e.bytes);
+        e.chunks.reduce(
+          (at, c) => (out.set(new Uint8Array(c), at), at + c.byteLength),
+          0,
+        );
+        e.chunks = [];
+        events.onFile(e.file, out.buffer);
+      }
+    }
+    saved = true;
     // End first: the sender closes the channel as soon as it reads `done`.
     self.end('done');
     self.post({ kind: 'done', sha256: [] });
@@ -257,42 +427,48 @@ export function createReceiver(
       if (self.ended) return;
       const frame = decodeFrame(data);
       if (frame?.kind === 'chunk') {
-        const entry = parts.get(frame.fileId);
+        const e = byId.get(frame.fileId);
         if (
-          !entry ||
-          entry.chunks[frame.index] ||
-          frame.index >= Math.ceil(entry.file.size / CHUNK_SIZE) ||
+          finishing ||
+          !e ||
+          frame.index !== e.count ||
+          frame.index >= totalOf(e) ||
           frame.data.byteLength > CHUNK_SIZE
         ) {
-          return; // a repeat, or not in the offer (CO-7)
+          return; // a repeat (after a resume), or not in the offer (CO-7)
         }
-        entry.chunks[frame.index] = frame.data;
-        entry.hash.update(new Uint8Array(frame.data));
-        received += frame.data.byteLength;
-        const now = Date.now();
-        if (samples === 0 || now - prevT >= SAMPLE_MS) sample(now);
-      } else if (frame?.kind === 'done') finish(frame.sha256);
+        e.count++;
+        e.bytes += frame.data.byteLength;
+        e.hash?.update(new Uint8Array(frame.data));
+        const { sink } = e;
+        if (!sink) {
+          e.chunks.push(frame.data);
+          return took(frame.data.byteLength);
+        }
+        const chunk = frame.data;
+        writing = (writing ?? Promise.resolve())
+          .then(() => (self.ended ? undefined : sink.write(chunk)))
+          .then(() => took(chunk.byteLength));
+        // A failed write (disk full) loses the file: stop, don't send on.
+        writing.catch(() => {
+          if (!self.ended) self.cancel();
+        });
+      } else if (frame?.kind === 'done') void finish(frame.sha256);
       else if (frame?.kind === 'cancel') self.end('cancelled');
     },
     /** On a new channel: tells the sender the first chunk still missing. */
     resume() {
       if (self.ended) return;
-      const entries = [...parts.values()];
-      const total = (e: (typeof entries)[number]) =>
-        Math.ceil(e.file.size / CHUNK_SIZE);
-      // The channel is ordered, so each file's chunks are in from 0 up.
-      const file = entries.findIndex(e => e.chunks.length < total(e));
+      const file = entries.findIndex(e => e.count < totalOf(e));
+      clearTimeout(pendingSample);
+      pendingSample = undefined;
       samples = 0; // the gap isn't a speed sample
       try {
+        if (events.paceReceive) self.post({ kind: 'paced-receive' });
         self.post(
           file < 0
             ? { kind: 'resume', file: entries.length, chunk: 0, token }
-            : {
-                kind: 'resume',
-                file,
-                chunk: entries[file].chunks.length,
-                token,
-              },
+            : { kind: 'resume', file, chunk: entries[file].count, token },
         );
       } catch {
         // Closed again already; the channel's close interrupts it.

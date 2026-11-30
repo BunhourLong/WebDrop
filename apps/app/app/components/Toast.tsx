@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@react-native-vector-icons/ionicons/static';
 import _styles, { colors } from '@styles';
 
 /** How long a toast stays up. */
 export const TOAST_MS = 2500;
+/** Longer with a button: time to read it and reach for it. */
+export const ACTION_TOAST_MS = 6000;
 /** The slide back up before it goes. */
 const EXIT_MS = 220;
 
@@ -14,6 +16,8 @@ type Props = {
   message?: string;
   /** success: a green tick; error: an accent ✗; neutral: a gray dash. */
   kind?: 'success' | 'error' | 'neutral';
+  /** A button after the message, e.g. "Show in Files". */
+  action?: { label: string; onPress(): void };
   onHide: () => void;
 };
 
@@ -22,7 +26,13 @@ type Props = {
  * the tick pops a beat later, then it slides away by itself. Reduce Motion
  * gets a plain fade.
  */
-export default function Toast({ message, kind = 'success', onHide }: Props) {
+export default function Toast({
+  message,
+  kind = 'success',
+  action,
+  onHide,
+}: Props) {
+  const showFor = action ? ACTION_TOAST_MS : TOAST_MS;
   const insets = useSafeAreaInsets();
   const enter = useRef(new Animated.Value(0)).current;
   const tick = useRef(new Animated.Value(0)).current;
@@ -70,14 +80,14 @@ export default function Toast({ message, kind = 'success', onHide }: Props) {
           duration: EXIT_MS,
           useNativeDriver: true,
         }).start(),
-      TOAST_MS - EXIT_MS,
+      showFor - EXIT_MS,
     );
-    const hide = setTimeout(onHide, TOAST_MS);
+    const hide = setTimeout(onHide, showFor);
     return () => {
       clearTimeout(leave);
       clearTimeout(hide);
     };
-  }, [message, onHide, enter, tick, calm]);
+  }, [message, onHide, enter, tick, calm, showFor]);
 
   if (!message) return null;
   const motion = calm
@@ -105,7 +115,7 @@ export default function Toast({ message, kind = 'success', onHide }: Props) {
       };
   return (
     <Animated.View
-      pointerEvents="none"
+      pointerEvents={action ? 'box-none' : 'none'}
       accessibilityLiveRegion="polite"
       style={[_styles.toast, { top: insets.top + 8 }, motion]}
     >
@@ -132,6 +142,18 @@ export default function Toast({ message, kind = 'success', onHide }: Props) {
       <View style={_styles.flxShrink}>
         <Text style={_styles.toastText}>{message}</Text>
       </View>
+      {action && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            action.onPress();
+            onHide();
+          }}
+          hitSlop={8}
+        >
+          <Text style={_styles.toastAction}>{action.label}</Text>
+        </Pressable>
+      )}
     </Animated.View>
   );
 }

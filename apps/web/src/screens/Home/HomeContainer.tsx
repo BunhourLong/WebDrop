@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { useRoom, useTransfers, type OfferedFile } from '@webdrop/client';
+import {
+  useRoom,
+  useTransfers,
+  type FileSink,
+  type OfferedFile,
+} from '@webdrop/client';
 import { loadThisDevice } from '../../device';
 import { environment } from '../../environment';
 import { cloud } from '../../services/firebase';
@@ -23,9 +28,24 @@ export default function HomeContainer() {
   );
 }
 
-/** Saves a received file through the browser's downloads. */
-function download(file: OfferedFile, data: ArrayBuffer) {
-  const url = URL.createObjectURL(new Blob([data], { type: file.mime }));
+/**
+ * Collects a received file's chunks as Blob parts (never one big buffer) and
+ * saves it through the browser's downloads once checked.
+ */
+function download(file: OfferedFile): FileSink {
+  let parts: ArrayBuffer[] = [];
+  return {
+    write: async data => void parts.push(data),
+    async save() {
+      save(file, new Blob(parts, { type: file.mime }));
+      parts = [];
+    },
+    discard: () => void (parts = []),
+  };
+}
+
+function save(file: OfferedFile, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = file.name;
@@ -42,7 +62,7 @@ function Room() {
   const { transfers, send, accept, decline, cancel, resume, dismiss } =
     useTransfers(link, createPeer, {
       iceServers: environment.ICE_SERVERS,
-      onFile: download,
+      open: download,
       // Each finished transfer goes to local history, then to the cloud
       // (users/{uid}/transfers/{offerId}) when there is a session.
       storage,
@@ -54,15 +74,15 @@ function Room() {
       },
     });
 
-  const onSend = async (peer: string, files: File[]) => {
+  const onSend = (peer: string, files: File[]) => {
     setSendError(undefined);
-    const outgoing = await Promise.all(
-      files.map(async f => ({
-        name: f.name,
-        mime: f.type || 'application/octet-stream',
-        data: await f.arrayBuffer(),
-      })),
-    );
+    const outgoing = files.map(f => ({
+      name: f.name,
+      mime: f.type || 'application/octet-stream',
+      // Read a block at a time as it is sent, not the whole file up front.
+      size: f.size,
+      read: (start: number, end: number) => f.slice(start, end).arrayBuffer(),
+    }));
     setSendError(send(peer, outgoing));
   };
 

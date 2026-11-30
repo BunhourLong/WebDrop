@@ -7,6 +7,7 @@ import {
   transferTotal,
   type TransferEntry,
 } from '@webdrop/client';
+import ActionButton from 'components/ActionButton';
 import SectionHeader from 'components/SectionHeader';
 import _styles from '@styles';
 import PressableScale from 'components/PressableScale';
@@ -14,11 +15,20 @@ import PressableScale from 'components/PressableScale';
 type Props = {
   /** Undefined when the id isn't in this device's history. */
   transfer?: TransferEntry;
+  /** Where received files were saved, by name (iOS "Save to…"). */
+  saved?: Record<string, { where: string; folder: string }>;
+  /** Opens the Files app at a folder. */
+  onShow?: (folder: string) => void;
   onBack: () => void;
 };
 
 /** One transfer: who with, how it ended, each file's size, and the total. */
-export default function TransferDetailScreen({ transfer, onBack }: Props) {
+export default function TransferDetailScreen({
+  transfer,
+  saved = {},
+  onShow,
+  onBack,
+}: Props) {
   const back = (
     <PressableScale
       onPress={onBack}
@@ -53,16 +63,28 @@ export default function TransferDetailScreen({ transfer, onBack }: Props) {
           </Text>
         </View>
         <SectionHeader title="Files" count={transfer.files.length} />
-        {transfer.files.map((file, i) => (
-          <View key={i} style={_styles.listRow}>
-            <View style={_styles.listRowBody}>
-              <Text style={_styles.textName}>{file.name}</Text>
+        {transfer.files.map((file, i) => {
+          const at = saved[file.name];
+          return (
+            <View key={i} style={_styles.listRow}>
+              <View style={_styles.listRowBody}>
+                <Text style={_styles.textName}>{file.name}</Text>
+                {at ? (
+                  <Text style={_styles.textMeta}>{at.where}</Text>
+                ) : null}
+                {at && onShow ? (
+                  <ActionButton
+                    label="Show in Files"
+                    onPress={() => onShow(at.folder)}
+                  />
+                ) : null}
+              </View>
+              <Text style={_styles.historyTime}>
+                {formatBytes(file.sizeBytes)}
+              </Text>
             </View>
-            <Text style={_styles.historyTime}>
-              {formatBytes(file.sizeBytes)}
-            </Text>
-          </View>
-        ))}
+          );
+        })}
         <View style={[_styles.listRow, _styles.listRowLast]}>
           <View style={_styles.listRowBody}>
             <Text style={_styles.textName}>{total}</Text>

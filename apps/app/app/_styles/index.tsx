@@ -545,6 +545,14 @@ const _styles = StyleSheet.create({
     fontSize: 14,
     color: colors.onInk,
   },
+  // "Show in Files": a link on the dark pill, with room for a thumb.
+  toastAction: {
+    fontFamily: InstrumentSansMedium,
+    fontSize: 14,
+    color: colors.onInk,
+    textDecorationLine: 'underline',
+    paddingVertical: spacing.sm,
+  },
   // Queued files hang under their device: an accent rule ties them to it.
   queue: {
     marginLeft: spacing.xl,
