@@ -19,6 +19,10 @@ import {
   sweepExpiredPins,
 } from './handlers/pairing.handlers.js';
 import { registerSignalingHandlers } from './handlers/signaling.handlers.js';
+import {
+  forgetTurnRequests,
+  registerTurnHandlers,
+} from './handlers/turn.handlers.js';
 
 export type { AppServer, AppSocket } from './types.js';
 
@@ -46,11 +50,13 @@ export function createSocketServer(httpServer: HttpServer): AppServer {
     registerRoomHandlers(io, socket);
     registerPairingHandlers(io, socket);
     registerSignalingHandlers(io, socket);
+    registerTurnHandlers(socket);
 
     socket.on('disconnect', (reason) => {
       logger.debug({ peerId: socket.data.peerId, reason }, 'peer disconnected');
       dropPairings(io, socket.data.peerId);
       forgetPinRequests(socket.data.peerId);
+      forgetTurnRequests(socket.data.peerId);
       handleRoomDisconnect(io, socket);
     });
   });

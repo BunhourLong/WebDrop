@@ -11,6 +11,7 @@
  * are read with `client.socket.on(...)`.
  */
 import { io, type Socket } from 'socket.io-client';
+import { EVENTS, turnCredentialsPayloadSchema } from '@webdrop/shared';
 import type {
   Ack,
   AnswerPayload,
@@ -18,6 +19,7 @@ import type {
   ClientToServerEvents,
   CreatePinPayload,
   ForgetPairingPayload,
+  IceServerConfig,
   IcePayload,
   JoinRoomPayload,
   OfferPayload,
@@ -58,6 +60,7 @@ export interface SignallingClient {
   sendOffer(payload: OfferPayload): Promise<void>;
   sendAnswer(payload: AnswerPayload): Promise<void>;
   sendIceCandidate(payload: IcePayload): Promise<void>;
+  getTurnIceServers(): Promise<IceServerConfig[]>;
 }
 
 /** An `ok: false` ack from the server. */
@@ -74,11 +77,13 @@ export class SignallingError extends Error {
 
 /** Emits are buffered while offline; don't let a call hang forever. */
 const ACK_TIMEOUT_MS = 10_000;
+const TURN_TIMEOUT_MS = 1_500;
+const TURN_REFRESH_EARLY_MS = 15_000;
 /** DEVICE_IN_USE retries: 6 x 1 s outlasts the server's ~4 s ping timeout. */
 export const JOIN_RETRY_MS = 1_000;
 export const JOIN_RETRIES = 6;
 
-type Event = keyof ClientToServerEvents;
+type Event = Exclude<keyof ClientToServerEvents, typeof EVENTS.turn.credentials>;
 type AckData<E extends Event> =
   Parameters<Parameters<ClientToServerEvents[E]>[1]>[0] extends Ack<infer T>
     ? T
@@ -95,6 +100,45 @@ export function createSignallingClient(
   let joined: JoinRoomPayload | null = null;
   /** Set by disconnect(): stops join retries. */
   let closed = false;
+  let turnCache: {
+    socketId: string;
+    iceServers: IceServerConfig[];
+    refreshAt: number;
+  } | undefined;
+  let turnRequest:
+    | { socketId: string; result: Promise<IceServerConfig[]> }
+    | undefined;
+
+  function getTurnIceServers(): Promise<IceServerConfig[]> {
+    const socketId = socket.id;
+    if (!socketId) return Promise.resolve([]);
+    if (turnCache?.socketId === socketId && turnCache.refreshAt > Date.now()) {
+      return Promise.resolve(turnCache.iceServers);
+    }
+    if (turnRequest?.socketId === socketId) return turnRequest.result;
+
+    const result = socket
+      .timeout(TURN_TIMEOUT_MS)
+      .emitWithAck(EVENTS.turn.credentials)
+      .then(ack => {
+        if (!ack.ok || socket.id !== socketId) return [];
+        const data = turnCredentialsPayloadSchema.safeParse(ack.data);
+        if (!data.success || data.data.expiresAt <= Date.now()) return [];
+        const { iceServers, expiresAt } = data.data;
+        turnCache = {
+          socketId,
+          iceServers,
+          refreshAt: expiresAt - TURN_REFRESH_EARLY_MS,
+        };
+        return iceServers;
+      })
+      .catch(() => [])
+      .finally(() => {
+        if (turnRequest?.result === result) turnRequest = undefined;
+      });
+    turnRequest = { socketId, result };
+    return result;
+  }
 
   async function request<E extends Event>(
     event: E,
@@ -143,6 +187,7 @@ export function createSignallingClient(
 
   return {
     socket,
+    getTurnIceServers,
     connect() {
       closed = false;
       socket.connect();

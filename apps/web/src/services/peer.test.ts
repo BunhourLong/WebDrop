@@ -27,6 +27,8 @@ class FakePC {
   connectionState = 'new';
   ondatachannel?: (e: { channel: FakeChannel }) => void;
   onicecandidate?: (e: { candidate: object | null }) => void;
+  setConfiguration = vi.fn();
+  getStats = vi.fn(async () => new Map<string, object>());
   constructor(public config: RTCConfiguration) {
     FakePC.last = this;
   }
@@ -71,6 +73,37 @@ test('offerer opens an arraybuffer channel; data, ICE and send are wired', async
   });
   expect(onIceCandidate).toHaveBeenCalledTimes(1);
   expect(onIceCandidate.mock.calls[0][0]).toMatchObject({ candidate: 'c' });
+});
+
+test('applies temporary TURN credentials before the offer and reports the selected path', async () => {
+  vi.stubGlobal('RTCPeerConnection', FakePC);
+  const onConnectionPath = vi.fn();
+  const turn = { urls: ['turn:relay.test'], username: 'temporary', credential: 'token' };
+  const peer = createPeer({
+    peerId: 'a',
+    iceServers: ['stun:x'],
+    getTurnIceServers: async () => [turn],
+    handlers: { onConnectionPath },
+  });
+  const pc = FakePC.last;
+  const createOffer = vi.spyOn(pc, 'createOffer');
+
+  await peer.createOffer();
+  expect(pc.setConfiguration).toHaveBeenCalledWith({
+    iceServers: [{ urls: 'stun:x' }, turn],
+    iceTransportPolicy: 'all',
+  });
+  expect(pc.setConfiguration).toHaveBeenCalledBefore(createOffer);
+
+  pc.getStats.mockResolvedValue(new Map<string, object>([
+    ['transport', { type: 'transport', selectedCandidatePairId: 'pair' }],
+    ['pair', { localCandidateId: 'local', remoteCandidateId: 'remote' }],
+    ['local', { candidateType: 'host' }],
+    ['remote', { candidateType: 'relay' }],
+    ['unused', { candidateType: 'host' }],
+  ]));
+  pc.channel.onopen?.();
+  await vi.waitFor(() => expect(onConnectionPath).toHaveBeenCalledWith('relay'));
 });
 
 test('answerer takes the channel the offerer opened', () => {

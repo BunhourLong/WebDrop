@@ -43,6 +43,7 @@ export default function HomeContainer() {
   const { transfers, send, accept, decline, cancel, resume, dismiss } =
     useTransfers(link, createPeer, {
       iceServers: environment.ICE_SERVERS,
+      useTurn: true,
       // A phone's JS takes chunks in slower than a sender can push them.
       paceReceive: true,
       open: (file: OfferedFile, _from: string, offerId: string) =>

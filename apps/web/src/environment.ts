@@ -12,4 +12,5 @@ export const environment = {
     .split(',')
     .map(s => s.trim())
     .filter(Boolean),
+  FORCE_TURN_RELAY: import.meta.env.VITE_FORCE_TURN_RELAY === 'true',
 } as const;

@@ -94,6 +94,16 @@ export const transferOfferSchema = z
     { message: 'totalBytes must be the sum of the file sizes' },
   );
 
+/**
+ * One RTCIceServer entry, passed to RTCPeerConnection as-is. TURN entries
+ * carry short-lived coturn credentials from `turn:credentials`.
+ */
+export const iceServerConfigSchema = z.object({
+  urls: z.union([z.string(), z.array(z.string())]),
+  username: z.string().optional(),
+  credential: z.string().optional(),
+});
+
 export type RoomId = z.infer<typeof roomIdSchema>;
 export type PeerId = z.infer<typeof peerIdSchema>;
 export type Pin = z.infer<typeof pinSchema>;
@@ -103,6 +113,7 @@ export type RoomState = z.infer<typeof roomStateSchema>;
 export type IceCandidate = z.infer<typeof iceCandidateSchema>;
 export type SessionDescription = z.infer<typeof sessionDescriptionSchema>;
 export type TransferOffer = z.infer<typeof transferOfferSchema>;
+export type IceServerConfig = z.infer<typeof iceServerConfigSchema>;
 
 /* -------------------------------------------------------------------------- */
 /* Errors + acknowledgements                                                   */
@@ -113,7 +124,7 @@ export const SOCKET_ERROR_CODES = [
   'ROOM_FULL',
   /** room:join: another live socket in the room already has this deviceUuid. */
   'DEVICE_IN_USE',
-  /** pairing:create-pin: too many requests from this socket; wait and retry. */
+  /** pairing:create-pin / turn:credentials: too many requests from this socket; wait and retry. */
   'RATE_LIMITED',
   'PIN_INVALID',
   'PIN_EXPIRED',
@@ -260,6 +271,16 @@ export const incomingIcePayloadSchema = z.object({
   candidate: iceCandidateSchema,
 });
 
+/**
+ * The turn:credentials ack. `expiresAt` (epoch ms) is when the credentials
+ * stop working; ask again before then. Empty `iceServers` = this server has
+ * no TURN configured: use STUN only.
+ */
+export const turnCredentialsPayloadSchema = z.object({
+  iceServers: z.array(iceServerConfigSchema),
+  expiresAt: z.number().int(),
+});
+
 export type RoomJoinedPayload = z.infer<typeof roomJoinedPayloadSchema>;
 export type PinIssuedPayload = z.infer<typeof pinIssuedPayloadSchema>;
 export type PairingRequestPayload = z.infer<typeof pairingRequestPayloadSchema>;
@@ -268,6 +289,7 @@ export type PairingFailedPayload = z.infer<typeof pairingFailedPayloadSchema>;
 export type IncomingOfferPayload = z.infer<typeof incomingOfferPayloadSchema>;
 export type IncomingAnswerPayload = z.infer<typeof incomingAnswerPayloadSchema>;
 export type IncomingIcePayload = z.infer<typeof incomingIcePayloadSchema>;
+export type TurnCredentialsPayload = z.infer<typeof turnCredentialsPayloadSchema>;
 
 /* -------------------------------------------------------------------------- */
 /* Event names                                                                 */
@@ -295,6 +317,9 @@ export const EVENTS = {
     answer: 'signal:answer',
     ice: 'signal:ice-candidate',
   },
+  turn: {
+    credentials: 'turn:credentials',
+  },
   error: 'error',
 } as const;
 
@@ -315,6 +340,9 @@ export interface ClientToServerEvents {
   'signal:offer': (payload: OfferPayload, ack: AckFn<null>) => void;
   'signal:answer': (payload: AnswerPayload, ack: AckFn<null>) => void;
   'signal:ice-candidate': (payload: IcePayload, ack: AckFn<null>) => void;
+
+  /** No payload: emit with the ack only. Joined sockets only; rate-limited. */
+  'turn:credentials': (ack: AckFn<TurnCredentialsPayload>) => void;
 }
 
 export interface ServerToClientEvents {

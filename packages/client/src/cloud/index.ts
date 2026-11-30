@@ -165,8 +165,7 @@ function transferRecord(
     outcome: entry.outcome,
     fileCount: entry.files.length,
     totalBytes: entry.totalBytes,
-    // No TURN relay yet: every transfer is peer to peer.
-    relayed: false,
+    relayed: entry.connectionPath === 'relay',
     startedAt: entry.startedAt,
     finishedAt: entry.at,
     files: entry.files,

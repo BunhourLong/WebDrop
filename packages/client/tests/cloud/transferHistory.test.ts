@@ -99,6 +99,14 @@ it('an unfinished transfer is stored without file hashes', async () => {
   ]);
 });
 
+it('records a verified TURN path in cloud history', async () => {
+  const { store, cloud } = setup();
+  cloud.roomHooks.onHistory!(entry({ connectionPath: 'relay' }));
+
+  const path = transferDoc('anon-1', OFFER);
+  await vi.waitFor(() => expect(store.docs.get(path)).toMatchObject({ relayed: true }));
+});
+
 it('writes nothing before this device has an identity', async () => {
   const { store, cloud } = setup({ withDevice: false });
   cloud.roomHooks.onHistory!(entry());

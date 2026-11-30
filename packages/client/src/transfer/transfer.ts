@@ -14,7 +14,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { TransferOffer } from '@webdrop/shared';
 import { uuidV4 } from '../device';
-import type { Peer } from '../peer';
+import type { ConnectionPath, Peer } from '../peer';
 import {
   CHUNK_SIZE,
   decodeFrame,
@@ -51,6 +51,7 @@ export interface Progress {
 }
 
 export interface TransferEvents {
+  onConnectionPath?(path: ConnectionPath): void;
   onProgress?(progress: Progress): void;
   /**
    * Each file's SHA-256 (hex, offer order), once the whole transfer is in:

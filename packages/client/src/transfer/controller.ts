@@ -30,7 +30,7 @@ import type {
 } from '@webdrop/shared';
 import { MAX_FILES_PER_OFFER } from '@webdrop/shared/firestore';
 import { uuidV4 } from '../device';
-import type { CreatePeer } from '../peer';
+import type { ConnectionPath, CreatePeer } from '../peer';
 import type { SignallingClient } from '../signaling.client';
 import {
   createReceiver,
@@ -61,6 +61,7 @@ export interface TransferDeps {
   createPeer: CreatePeer;
   roomId: RoomId;
   iceServers?: string[];
+  useTurn?: boolean;
   /** The device behind a socket id. Without it a lost channel can't resume. */
   peerOf?(peer: PeerId): Peer | undefined;
 }
@@ -76,12 +77,13 @@ export interface IncomingTransfer {
 
 /** A peer connection to `remote` for one transfer, torn down by `finish`. */
 function link(
-  { client, createPeer, iceServers = [] }: TransferDeps,
+  { client, createPeer, iceServers = [], useTurn }: TransferDeps,
   roomId: RoomId,
   remote: PeerId,
   handlers: {
     onData(data: ArrayBuffer): void;
     onOpen?(): void;
+    onConnectionPath?(path: ConnectionPath): void;
     onEnd(outcome: TransferOutcome): void;
   },
 ) {
@@ -111,7 +113,9 @@ function link(
   const peer = createPeer({
     peerId: remote,
     iceServers,
+    getTurnIceServers: useTurn ? () => client.getTurnIceServers() : undefined,
     handlers: {
+      onConnectionPath: handlers.onConnectionPath,
       onIceCandidate: c => (held ? held.push(c) : relay(c)),
       onOpen() {
         opened = true;
@@ -241,6 +245,7 @@ export function sendFiles(
     };
     const c = link(deps, roomId, remote, {
       onData: d => sender.receive(d),
+      onConnectionPath: events.onConnectionPath,
       // Data starts with the receiver's `resume` (where it is, 0 at first).
       onOpen() {
         opened = true;
@@ -409,6 +414,7 @@ export function onIncomingTransfer(
         function attempt(remote: PeerId, offered: SessionDescription) {
           const c = link(deps, roomId, remote, {
             onData: d => receiver.receive(d),
+            onConnectionPath: events.onConnectionPath,
             onOpen() {
               opened = true;
               clearTimeout(hold);
