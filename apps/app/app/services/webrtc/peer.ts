@@ -42,11 +42,17 @@ export const createPeer: CreatePeer = ({
     if (!getTurnIceServers) return;
     const turn = await getTurnIceServers();
     if (pc.signalingState === 'closed') throw new Error('Peer closed');
-    if (turn.length > 0) {
+    if (turn.length === 0) return;
+    try {
       pc.setConfiguration({
         ...config,
-        iceServers: [...(config.iceServers ?? []), ...turn],
+        iceServers: [...config.iceServers, ...turn],
       });
+    } catch {
+      // The peer keeps its original ICE configuration if the update is rejected.
+      // shortcut: react-native-webrtc applies the list later on the native
+      // side and drops its errors, so only a JS-side throw lands here; look
+      // at the native call if a device never gets a relay candidate.
     }
   }
 

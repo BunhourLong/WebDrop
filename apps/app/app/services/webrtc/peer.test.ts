@@ -41,6 +41,9 @@ class MockPC {
     return { type: 'answer', sdp: 'v=0' };
   }
   async setLocalDescription() {}
+  close() {
+    this.signalingState = 'closed';
+  }
 }
 
 jest.mock('react-native-webrtc', () => ({
@@ -84,7 +87,11 @@ test('offerer opens an arraybuffer channel; data, ICE and send are wired', async
 });
 
 test('configures temporary TURN servers before gathering ICE on either side', async () => {
-  const turn = { urls: ['turn:relay.test'], username: 'temporary', credential: 'token' };
+  const turn = {
+    urls: ['turn:relay.test'],
+    username: 'temporary',
+    credential: 'token',
+  };
   const options = {
     peerId: 'a',
     iceServers: ['stun:x'],
@@ -123,9 +130,51 @@ test('keeps the original ICE configuration when credentials are unavailable', as
     getTurnIceServers: async () => [],
     handlers: {},
   });
-  await expect(peer.createOffer()).resolves.toEqual({ type: 'offer', sdp: 'v=0' });
+  await expect(peer.createOffer()).resolves.toEqual({
+    type: 'offer',
+    sdp: 'v=0',
+  });
   expect(MockPC.last.setConfiguration).not.toHaveBeenCalled();
 });
+
+test('rejects an offer if the peer closes while waiting for TURN', async () => {
+  const peer = createPeer({
+    peerId: 'a',
+    iceServers: ['stun:x'],
+    getTurnIceServers: async () => [{ urls: ['turn:relay.test'] }],
+    handlers: {},
+  });
+
+  const offer = peer.createOffer();
+  peer.close();
+
+  await expect(offer).rejects.toThrow('Peer closed');
+  expect(MockPC.last.setConfiguration).not.toHaveBeenCalled();
+});
+
+test.each(['offer', 'answer'])(
+  'creates an %s when the TURN configuration is rejected',
+  async type => {
+    const peer = createPeer({
+      peerId: 'a',
+      iceServers: ['stun:x'],
+      getTurnIceServers: async () => [{ urls: ['turn:'] }],
+      handlers: {},
+    });
+    const pc = MockPC.last;
+    pc.setConfiguration.mockImplementation(() => {
+      throw new Error('Invalid ICE server URL');
+    });
+
+    const result =
+      type === 'offer'
+        ? peer.createOffer()
+        : peer.createAnswer({ type: 'offer', sdp: 'v=0' });
+    await expect(result).resolves.toEqual({ type, sdp: 'v=0' });
+    expect(pc.setConfiguration).toHaveBeenCalledTimes(1);
+    expect(pc.config).toMatchObject({ iceServers: [{ urls: 'stun:x' }] });
+  },
+);
 
 test('forces relay ICE policy in debug builds when FORCE_TURN_RELAY is enabled', () => {
   jest.replaceProperty(
@@ -142,15 +191,23 @@ test('forces relay ICE policy in debug builds when FORCE_TURN_RELAY is enabled',
 
 test('reports the selected ICE route when the data channel opens', async () => {
   let pathReported!: (path: string) => void;
-  const path = new Promise<string>(resolve => { pathReported = resolve; });
-  createPeer({ peerId: 'a', iceServers: [], handlers: { onConnectionPath: pathReported } });
+  const path = new Promise<string>(resolve => {
+    pathReported = resolve;
+  });
+  createPeer({
+    peerId: 'a',
+    iceServers: [],
+    handlers: { onConnectionPath: pathReported },
+  });
   const pc = MockPC.last;
-  pc.getStats.mockResolvedValue(new Map<string, object>([
-    ['transport', { type: 'transport', selectedCandidatePairId: 'selected' }],
-    ['selected', { localCandidateId: 'a', remoteCandidateId: 'b' }],
-    ['a', { candidateType: 'relay' }],
-    ['b', { candidateType: 'host' }],
-  ]));
+  pc.getStats.mockResolvedValue(
+    new Map<string, object>([
+      ['transport', { type: 'transport', selectedCandidatePairId: 'selected' }],
+      ['selected', { localCandidateId: 'a', remoteCandidateId: 'b' }],
+      ['a', { candidateType: 'relay' }],
+      ['b', { candidateType: 'host' }],
+    ]),
+  );
 
   pc.ondatachannel?.({ channel: pc.channel });
   pc.channel.onopen?.();

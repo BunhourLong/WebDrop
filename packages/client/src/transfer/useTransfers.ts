@@ -46,7 +46,6 @@ export type TransferView = {
 
 export type TransferOptions = {
   iceServers?: string[];
-  useTurn?: boolean;
   /** A phone: have senders bound what they queue ahead of it. */
   paceReceive?: boolean;
   /** A transfer with `peer` finished `done`, either way. */
@@ -188,7 +187,9 @@ export function useTransfers(
         const run = running.current.get(id());
         if (
           run &&
-          (path === 'relay' || !run.connectionPath || run.connectionPath === 'unknown')
+          (path === 'relay' ||
+            !run.connectionPath ||
+            run.connectionPath === 'unknown')
         ) {
           run.connectionPath = path;
         }
@@ -217,7 +218,6 @@ export function useTransfers(
       ...link,
       createPeer,
       iceServers: optionsRef.current.iceServers,
-      useTurn: optionsRef.current.useTurn,
       peerOf: (id: PeerId) => optionsRef.current.peerOf?.(id),
     };
     return onIncomingTransfer(deps, transfer => {
@@ -270,7 +270,6 @@ export function useTransfers(
             ...link,
             createPeer,
             iceServers: optionsRef.current.iceServers,
-            useTurn: optionsRef.current.useTurn,
             peerOf: id => optionsRef.current.peerOf?.(id),
           },
           to,

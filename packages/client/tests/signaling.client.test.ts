@@ -15,7 +15,7 @@ const { mockHandlers, mockSocket } = vi.hoisted(() => {
     on: (event: string, handler: () => void) => {
       mockHandlers[event] = handler;
     },
-    timeout: () => mockSocket,
+    timeout: vi.fn(),
     emitWithAck: vi.fn(),
     connect: vi.fn(),
     disconnect: vi.fn(),
@@ -34,6 +34,7 @@ const join = {
 
 beforeEach(() => {
   mockSocket.id = 'socket-a';
+  mockSocket.timeout.mockClear().mockReturnValue(mockSocket);
   mockSocket.emitWithAck.mockReset();
   mockSocket.emitWithAck.mockResolvedValue({ ok: true, data: null });
 });
@@ -41,7 +42,9 @@ beforeEach(() => {
 test('shares and refreshes TURN credentials per socket', async () => {
   vi.useFakeTimers();
   const client = createSignallingClient({ url: 'http://test' });
-  const iceServers = [{ urls: ['turn:relay.test'], username: 'temporary', credential: 'token' }];
+  const iceServers = [
+    { urls: ['turn:relay.test'], username: 'temporary', credential: 'token' },
+  ];
   mockSocket.emitWithAck.mockImplementation(async () => ({
     ok: true,
     data: { iceServers, expiresAt: Date.now() + 60_000 },
@@ -51,13 +54,28 @@ test('shares and refreshes TURN credentials per socket', async () => {
   expect(client.getTurnIceServers()).toBe(first);
   await expect(first).resolves.toEqual(iceServers);
   await expect(client.getTurnIceServers()).resolves.toEqual(iceServers);
-  expect(mockSocket.emitWithAck).toHaveBeenCalledExactlyOnceWith('turn:credentials');
+  expect(mockSocket.emitWithAck).toHaveBeenCalledExactlyOnceWith(
+    'turn:credentials',
+  );
 
-  await vi.advanceTimersByTimeAsync(46_000);
+  await vi.advanceTimersByTimeAsync(44_999);
   await expect(client.getTurnIceServers()).resolves.toEqual(iceServers);
+  expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(1);
+
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(client.getTurnIceServers()).resolves.toEqual(iceServers);
+  expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(2);
   mockSocket.id = 'socket-b';
   await expect(client.getTurnIceServers()).resolves.toEqual(iceServers);
   expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(3);
+});
+
+test('gives the TURN credential acknowledgement a 3-second timeout', async () => {
+  const client = createSignallingClient({ url: 'http://test' });
+
+  await client.getTurnIceServers();
+
+  expect(mockSocket.timeout).toHaveBeenCalledExactlyOnceWith(3_000);
 });
 
 test('continues without TURN when the signalling server cannot issue credentials', async () => {

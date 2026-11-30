@@ -3,7 +3,11 @@
  * RTCPeerConnection (no dependency). The offerer opens the one ordered data
  * channel; the answerer receives it through `datachannel`.
  */
-import { getSelectedConnectionPath, LOW_WATER, type CreatePeer } from '@webdrop/client';
+import {
+  getSelectedConnectionPath,
+  LOW_WATER,
+  type CreatePeer,
+} from '@webdrop/client';
 import type { SessionDescription } from '@webdrop/shared';
 import { environment } from '../environment';
 
@@ -30,8 +34,11 @@ export const createPeer: CreatePeer = ({
     if (!getTurnIceServers) return;
     const turn = await getTurnIceServers();
     if (pc.signalingState === 'closed') throw new Error('Peer closed');
-    if (turn.length > 0) {
+    if (turn.length === 0) return;
+    try {
       pc.setConfiguration({ ...config, iceServers: [...stunServers, ...turn] });
+    } catch {
+      // The peer keeps its original ICE configuration if the update is rejected.
     }
   }
 
@@ -41,7 +48,9 @@ export const createPeer: CreatePeer = ({
     c.bufferedAmountLowThreshold = LOW_WATER;
     c.onopen = () => {
       if (handlers.onConnectionPath) {
-        void getSelectedConnectionPath(() => pc.getStats()).then(handlers.onConnectionPath);
+        void getSelectedConnectionPath(() => pc.getStats()).then(
+          handlers.onConnectionPath,
+        );
       }
       handlers.onOpen?.();
     };

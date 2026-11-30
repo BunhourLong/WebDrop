@@ -104,7 +104,9 @@ it('records a verified TURN path in cloud history', async () => {
   cloud.roomHooks.onHistory!(entry({ connectionPath: 'relay' }));
 
   const path = transferDoc('anon-1', OFFER);
-  await vi.waitFor(() => expect(store.docs.get(path)).toMatchObject({ relayed: true }));
+  await vi.waitFor(() =>
+    expect(store.docs.get(path)).toMatchObject({ relayed: true }),
+  );
 });
 
 it('writes nothing before this device has an identity', async () => {

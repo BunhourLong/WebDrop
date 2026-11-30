@@ -25,9 +25,11 @@ class FakePC {
   static last: FakePC;
   channel = new FakeChannel();
   connectionState = 'new';
+  signalingState = 'stable';
   ondatachannel?: (e: { channel: FakeChannel }) => void;
   onicecandidate?: (e: { candidate: object | null }) => void;
   setConfiguration = vi.fn();
+  setRemoteDescription = vi.fn(async () => {});
   getStats = vi.fn(async () => new Map<string, object>());
   constructor(public config: RTCConfiguration) {
     FakePC.last = this;
@@ -38,10 +40,19 @@ class FakePC {
   async createOffer() {
     return { type: 'offer', sdp: 'v=0' };
   }
+  async createAnswer() {
+    return { type: 'answer', sdp: 'v=0' };
+  }
   async setLocalDescription() {}
+  close() {
+    this.signalingState = 'closed';
+  }
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 test('offerer opens an arraybuffer channel; data, ICE and send are wired', async () => {
   vi.stubGlobal('RTCPeerConnection', FakePC);
@@ -78,7 +89,11 @@ test('offerer opens an arraybuffer channel; data, ICE and send are wired', async
 test('applies temporary TURN credentials before the offer and reports the selected path', async () => {
   vi.stubGlobal('RTCPeerConnection', FakePC);
   const onConnectionPath = vi.fn();
-  const turn = { urls: ['turn:relay.test'], username: 'temporary', credential: 'token' };
+  const turn = {
+    urls: ['turn:relay.test'],
+    username: 'temporary',
+    credential: 'token',
+  };
   const peer = createPeer({
     peerId: 'a',
     iceServers: ['stun:x'],
@@ -95,15 +110,19 @@ test('applies temporary TURN credentials before the offer and reports the select
   });
   expect(pc.setConfiguration).toHaveBeenCalledBefore(createOffer);
 
-  pc.getStats.mockResolvedValue(new Map<string, object>([
-    ['transport', { type: 'transport', selectedCandidatePairId: 'pair' }],
-    ['pair', { localCandidateId: 'local', remoteCandidateId: 'remote' }],
-    ['local', { candidateType: 'host' }],
-    ['remote', { candidateType: 'relay' }],
-    ['unused', { candidateType: 'host' }],
-  ]));
+  pc.getStats.mockResolvedValue(
+    new Map<string, object>([
+      ['transport', { type: 'transport', selectedCandidatePairId: 'pair' }],
+      ['pair', { localCandidateId: 'local', remoteCandidateId: 'remote' }],
+      ['local', { candidateType: 'host' }],
+      ['remote', { candidateType: 'relay' }],
+      ['unused', { candidateType: 'host' }],
+    ]),
+  );
   pc.channel.onopen?.();
-  await vi.waitFor(() => expect(onConnectionPath).toHaveBeenCalledWith('relay'));
+  await vi.waitFor(() =>
+    expect(onConnectionPath).toHaveBeenCalledWith('relay'),
+  );
 });
 
 test('answerer takes the channel the offerer opened', () => {
@@ -116,6 +135,86 @@ test('answerer takes the channel the offerer opened', () => {
   channel.onopen?.();
   expect(onOpen).toHaveBeenCalled();
 });
+
+test('applies temporary TURN credentials before answering an offer', async () => {
+  vi.stubGlobal('RTCPeerConnection', FakePC);
+  const turn = {
+    urls: ['turn:relay.test'],
+    username: 'temporary',
+    credential: 'token',
+  };
+  const peer = createPeer({
+    peerId: 'a',
+    iceServers: ['stun:x'],
+    getTurnIceServers: async () => [turn],
+    handlers: {},
+  });
+  const pc = FakePC.last;
+
+  await expect(
+    peer.createAnswer({ type: 'offer', sdp: 'v=0' }),
+  ).resolves.toEqual({
+    type: 'answer',
+    sdp: 'v=0',
+  });
+  expect(pc.setConfiguration).toHaveBeenCalledWith({
+    iceServers: [{ urls: 'stun:x' }, turn],
+    iceTransportPolicy: 'all',
+  });
+  expect(pc.setConfiguration).toHaveBeenCalledBefore(pc.setRemoteDescription);
+});
+
+test('rejects an offer if the peer closes while waiting for TURN', async () => {
+  vi.stubGlobal('RTCPeerConnection', FakePC);
+  const peer = createPeer({
+    peerId: 'a',
+    iceServers: ['stun:x'],
+    getTurnIceServers: async () => [{ urls: ['turn:relay.test'] }],
+    handlers: {},
+  });
+
+  const offer = peer.createOffer();
+  peer.close();
+
+  await expect(offer).rejects.toThrow('Peer closed');
+  expect(FakePC.last.setConfiguration).not.toHaveBeenCalled();
+});
+
+test('forces relay ICE policy when VITE_FORCE_TURN_RELAY is enabled', async () => {
+  vi.stubGlobal('RTCPeerConnection', FakePC);
+  vi.stubEnv('VITE_FORCE_TURN_RELAY', 'true');
+  vi.resetModules();
+  const { createPeer: createRelayPeer } = await import('./peer');
+
+  createRelayPeer({ peerId: 'a', iceServers: ['stun:x'], handlers: {} });
+
+  expect(FakePC.last.config.iceTransportPolicy).toBe('relay');
+});
+
+test.each(['offer', 'answer'])(
+  'creates an %s when the TURN configuration is rejected',
+  async type => {
+    vi.stubGlobal('RTCPeerConnection', FakePC);
+    const peer = createPeer({
+      peerId: 'a',
+      iceServers: ['stun:x'],
+      getTurnIceServers: async () => [{ urls: ['turn:'] }],
+      handlers: {},
+    });
+    const pc = FakePC.last;
+    pc.setConfiguration.mockImplementation(() => {
+      throw new Error('Invalid ICE server URL');
+    });
+
+    const result =
+      type === 'offer'
+        ? peer.createOffer()
+        : peer.createAnswer({ type: 'offer', sdp: 'v=0' });
+    await expect(result).resolves.toEqual({ type, sdp: 'v=0' });
+    expect(pc.setConfiguration).toHaveBeenCalledTimes(1);
+    expect(pc.config.iceServers).toEqual([{ urls: 'stun:x' }]);
+  },
+);
 
 test('back-pressure: bufferedAmount, and drained() waits for bufferedamountlow', async () => {
   vi.stubGlobal('RTCPeerConnection', FakePC);

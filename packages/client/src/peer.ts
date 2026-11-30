@@ -3,7 +3,12 @@
  * own services/: apps/app with react-native-webrtc, apps/web with the
  * browser's RTCPeerConnection.
  */
-import type { IceCandidate, IceServerConfig, PeerId, SessionDescription } from '@webdrop/shared';
+import type {
+  IceCandidate,
+  IceServerConfig,
+  PeerId,
+  SessionDescription,
+} from '@webdrop/shared';
 
 export interface PeerEvents {
   onIceCandidate(candidate: IceCandidate): void;
@@ -34,9 +39,16 @@ export async function getSelectedConnectionPath(
     );
     if (!transport?.selectedCandidatePairId) return 'unknown';
 
-    const pair = stats.get(transport.selectedCandidatePairId) as IceStats | undefined;
-    const local = pair?.localCandidateId && (stats.get(pair.localCandidateId) as IceStats | undefined)?.candidateType;
-    const remote = pair?.remoteCandidateId && (stats.get(pair.remoteCandidateId) as IceStats | undefined)?.candidateType;
+    const pair = stats.get(transport.selectedCandidatePairId) as
+      | IceStats
+      | undefined;
+    const local =
+      pair?.localCandidateId &&
+      (stats.get(pair.localCandidateId) as IceStats | undefined)?.candidateType;
+    const remote =
+      pair?.remoteCandidateId &&
+      (stats.get(pair.remoteCandidateId) as IceStats | undefined)
+        ?.candidateType;
     if (local === 'relay' || remote === 'relay') return 'relay';
     return local && remote ? 'direct' : 'unknown';
   } catch {

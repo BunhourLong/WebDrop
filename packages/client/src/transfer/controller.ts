@@ -31,7 +31,7 @@ import type {
 import { MAX_FILES_PER_OFFER } from '@webdrop/shared/firestore';
 import { uuidV4 } from '../device';
 import type { ConnectionPath, CreatePeer } from '../peer';
-import type { SignallingClient } from '../signaling.client';
+import { type SignallingClient, TURN_TIMEOUT_MS } from '../signaling.client';
 import {
   createReceiver,
   createSender,
@@ -61,7 +61,6 @@ export interface TransferDeps {
   createPeer: CreatePeer;
   roomId: RoomId;
   iceServers?: string[];
-  useTurn?: boolean;
   /** The device behind a socket id. Without it a lost channel can't resume. */
   peerOf?(peer: PeerId): Peer | undefined;
 }
@@ -77,7 +76,7 @@ export interface IncomingTransfer {
 
 /** A peer connection to `remote` for one transfer, torn down by `finish`. */
 function link(
-  { client, createPeer, iceServers = [], useTurn }: TransferDeps,
+  { client, createPeer, iceServers = [] }: TransferDeps,
   roomId: RoomId,
   remote: PeerId,
   handlers: {
@@ -113,7 +112,7 @@ function link(
   const peer = createPeer({
     peerId: remote,
     iceServers,
-    getTurnIceServers: useTurn ? () => client.getTurnIceServers() : undefined,
+    getTurnIceServers: () => client.getTurnIceServers(),
     handlers: {
       onConnectionPath: handlers.onConnectionPath,
       onIceCandidate: c => (held ? held.push(c) : relay(c)),
@@ -264,10 +263,11 @@ export function sendFiles(
     });
     conn = c;
     // Unanswered (lost, or never decided): give the pair back. A resume
-    // is answered without a person, so it gets the open timeout.
+    // is answered without a person, so it gets the open timeout plus both
+    // sides' TURN requests (each peer asks before its offer or answer).
     const expiry = setTimeout(
       () => c.finish(resuming ? 'CHANNEL_LOST' : 'expired'),
-      resuming ? OPEN_TIMEOUT_MS : OFFER_TTL_MS,
+      resuming ? OPEN_TIMEOUT_MS + 2 * TURN_TIMEOUT_MS : OFFER_TTL_MS,
     );
     client.socket.on('signal:answer', onAnswer);
     c.peer
