@@ -513,7 +513,8 @@ describe('streaming (large files)', () => {
     await vi.waitFor(() => expect(ends.receiver).toBe('done'));
     expect(ends.sender).toBe('done');
     expect(read).toHaveBeenCalledTimes(4);
-    expect(new Uint8Array(all())).toEqual(new Uint8Array(data));
+    // By hash: toEqual on 3 MB compares byte by byte, seconds on CI.
+    expect(hex(all())).toBe(hex(data));
     expect(sink.save).toHaveBeenCalledOnce();
     expect(sink.discard).not.toHaveBeenCalled();
   });
