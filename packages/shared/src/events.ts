@@ -96,7 +96,7 @@ export const transferOfferSchema = z
 
 /**
  * One RTCIceServer entry, passed to RTCPeerConnection as-is. TURN entries
- * carry short-lived coturn credentials from `turn:credentials`.
+ * carry short-lived Cloudflare TURN credentials from `turn:credentials`.
  */
 export const iceServerConfigSchema = z.object({
   urls: z.union([z.string(), z.array(z.string())]),

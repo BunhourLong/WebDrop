@@ -15,7 +15,7 @@ Start timing when the receiver accepts the offer. Stop when the receiver's new f
 
 ## Profiles and six-trial sheet
 
-Use a fresh transfer between trials, reset the destination, and confirm the selected pair using WebRTC diagnostics (for Chrome, `chrome://webrtc-internals`, selected candidate pair and candidate types). Record the candidate types and transport. The relay server's allocation logs can corroborate the pair. Run three trials per direction for **each** profile and record any failure and its reason. Report the successful count and the median elapsed time for successful trials.
+Use a fresh transfer between trials, reset the destination, and confirm the selected pair using WebRTC diagnostics (for Chrome, `chrome://webrtc-internals`, selected candidate pair and candidate types). Record the candidate types and transport. Cloudflare's TURN usage analytics can corroborate relay use. Run three trials per direction for **each** profile and record any failure and its reason. Report the successful count and the median elapsed time for successful trials.
 
 | Profile | Setup and required evidence |
 | --- | --- |
@@ -35,17 +35,22 @@ If a profile cannot be configured, or selected-pair evidence is unavailable, mar
 | Web → Android | 2 | | | | | |
 | Web → Android | 3 | | | | | |
 
-## coturn deployment and staging checklist
+## Cloudflare TURN setup and staging checklist
 
-Provision an authorized public host with a stable public IP/DNS name, capacity and bandwidth for the demo. Install and operate coturn using the host's normal deployment process. Configure a unique realm, long random shared authentication secret, `use-auth-secret`, listening address, and public/private address mapping (`external-ip`) when behind NAT. Persist the secret in the host's secret manager or a restricted config file, never in clients, the repo, logs or this sheet. Use a bounded relay port range and open/forward that exact UDP range plus TURN listening UDP/TCP 3478 in host and cloud firewalls; if using TLS, install a valid certificate and open TCP 5349. Set appropriate quotas and monitor allocations, bandwidth, expiry and health. Restrict administration and disable unnecessary interfaces. Verify firewall and NAT configuration against the chosen coturn version and provider.
+TURN is Cloudflare Realtime TURN (managed). The signalling server asks Cloudflare for short-lived ICE servers on each `turn:credentials` request; clients add them to their ICE servers.
 
-- Configure signalling with the same secret and reachable TURN URLs (`TURN_SECRET`, `TURN_URLS`, and optional `TURN_CREDENTIAL_TTL_MS`). The `turn:credentials` acknowledgement provides `iceServers` and `expiresAt` (epoch milliseconds) using the TURN REST shared-secret mechanism. Verify the deployed build includes this contract before staging. Never put the shared secret in a client; do not print returned credentials in demo evidence.
-- Confirm web and Android receive the issued `urls`, `username` and `credential`. For automatic fallback, use the default ICE policy on both clients. Use two separate browser profiles for web-only staging so each can join the room.
-- Deploy signalling and the clients to an authorized staging environment. Configure HTTPS/WSS and the web origin in `CORS_ORIGINS`. Point web's `VITE_SIGNALLING_URL` and Android's `SIGNALLING_URL` at the same staging endpoint. Set `CLIENT_IP_HEADER` or `TRUST_PROXY_HOPS` for the trusted proxy topology so peers on the same public IP join the same room.
-- Before timing, verify `/health`, pairing, credential expiry and that both clients establish an authenticated allocation. Confirm direct, forced-relay and blocked-direct fallback behavior and selected pair evidence. Test UDP and, if advertised, TCP/TLS separately; do not combine transports without labeling them.
-- Confirm both receiver save paths and independent SHA-256 verification, enough free storage, test-network controls and permission to use the host/network. Revoke temporary access and remove controlled blocks after testing. Do not claim benchmark results until the six physical trials per profile are recorded.
+1. In the Cloudflare dashboard's Realtime TURN section, create a TURN key. Keep its key ID and API token in a password manager, never in a client, the repo, logs or this sheet.
+2. On Render, set `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_API_TOKEN` on the signalling service (both or neither; empty = STUN only). Optionally set `TURN_CREDENTIAL_TTL_MS` (default one hour, sent to Cloudflare as whole seconds). Redeploy.
+3. Add a spend alert on the Cloudflare account. Relayed traffic is billed per GB; the server only limits requests per socket (10 per minute).
+4. Deploy signalling and the clients to an authorized staging environment. Configure HTTPS/WSS and the web origin in `CORS_ORIGINS`. Point web's `VITE_SIGNALLING_URL` and Android's `SIGNALLING_URL` at the same staging endpoint. Set `CLIENT_IP_HEADER` or `TRUST_PROXY_HOPS` for the trusted proxy topology so peers on the same public IP join the same room.
+5. Verify before timing: `/health` and pairing work, a joined device's `turn:credentials` acknowledgement returns non-empty `iceServers` and an `expiresAt` (epoch milliseconds), and a forced-relay transfer shows a selected `relay` candidate pair in both directions. Do not print returned credentials in demo evidence. Test UDP and, if used, TCP/TLS separately; do not combine transports without labeling them.
+6. Confirm both receiver save paths and independent SHA-256 verification, enough free storage, test-network controls and permission to use the network. Remove controlled blocks after testing. Do not claim benchmark results until the six physical trials per profile are recorded.
 
-## Local baseline
+## Historical results (local coturn, before Cloudflare)
+
+These were measured locally before the move to Cloudflare; where TURN was used, it was a locally built coturn instance. Rerun the profiles above against Cloudflare TURN for demo acceptance.
+
+### Local baseline
 
 Two isolated Chrome 158 sessions on the same arm64 Mac ran commit `dc29ba0` over loopback. All six 50 MB downloads matched the fixture checksum, and both peers reported a direct path. These timings are a local baseline. Use the physical device matrix for demo acceptance.
 
@@ -54,7 +59,7 @@ Two isolated Chrome 158 sessions on the same arm64 Mac ran commit `dc29ba0` over
 | Chrome A → Chrome B | 10.12 s | 10.30 s | 10.41 s |
 | Chrome B → Chrome A | 9.71 s | 9.62 s | 9.71 s |
 
-## Local TURN verification
+### Local TURN verification
 
 Two Chrome sessions on the same Mac transferred the fixture with a locally built coturn instance and STUN disabled. Both peers' selected ICE paths and local history agreed, and every completed file matched the checksum. The fallback test filtered out direct candidates in both sessions while keeping the default ICE policy. With TURN disabled, the control transfer failed in each direction. Separate allocation checks passed over UDP and TCP, and coturn rejected an expired credential.
 
@@ -66,6 +71,6 @@ Two Chrome sessions on the same Mac transferred the fixture with a locally built
 
 The initial fallback run completed two transfers in 9.66 and 9.73 seconds, then the third trial timed out at 60 seconds. The full rerun used a separate local signalling instance. The cause of that timeout was not established. Public TURN, TLS and the physical-device benchmark remain to be verified for demo acceptance.
 
-## Android emulator verification
+### Android emulator verification
 
 The Android debug build and Chrome paired through local signalling with relay-only ICE enabled on both clients. A 16 KB file transferred in both directions with matching checksums, and the transfer history recorded the relay path. Android recorded the 50 MB transfer as complete over TURN, but the file was unavailable in Downloads by the benchmark deadline. The emulator reported a memory allocation failure during file handling. The 50 MB benchmark requires the receiver to save and open the file within 60 seconds.

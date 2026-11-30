@@ -198,12 +198,14 @@ src/
   config/env.ts               typed env loader (zod)
   sockets/index.ts            io init + connection handler
   sockets/types.ts            typed AppServer / AppSocket
-  sockets/handlers/           room · signaling · pairing
+  sockets/handlers/           room · signaling · pairing · turn
   services/room.service.ts    pure logic, never imports socket.io
   services/pairing.service.ts PIN via node:crypto, TTL, single-use
+  services/turn.service.ts    Cloudflare TURN ICE servers (one POST, 2 s timeout)
   store/memory.store.ts       in-memory Maps behind a swappable interface
   utils/                      pino logger, validate/ack helpers, rateLimit
-                              (pairing:create-pin, PIN_RATE_LIMIT per window)
+                              (pairing:create-pin, PIN_RATE_LIMIT per window;
+                              turn:credentials, 10 per 60 s)
   app.ts                      express: GET /health + CORS only
   server.ts                   http.createServer + attach io
 ```
