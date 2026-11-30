@@ -42,3 +42,54 @@ diff --git a/node_modules/react-native-fs/RNFSManager.m b/node_modules/react-nat
  
    NSArray *keys = [NSArray arrayWithObjects:@"md5", @"sha1", @"sha224", @"sha256", @"sha384", @"sha512", nil];
  
+diff --git a/node_modules/react-native-fs/android/src/main/java/com/rnfs/RNFSManager.java b/node_modules/react-native-fs/android/src/main/java/com/rnfs/RNFSManager.java
+index 351ac06..302ba81 100755
+--- a/node_modules/react-native-fs/android/src/main/java/com/rnfs/RNFSManager.java
++++ b/node_modules/react-native-fs/android/src/main/java/com/rnfs/RNFSManager.java
+@@ -234,20 +234,38 @@ public class RNFSManager extends ReactContextBaseJavaModule {
+   }
+
+   @ReactMethod
+-  public void read(String filepath, int length, int position, Promise promise) {
+-    try {
+-      InputStream inputStream = getInputStream(filepath);
+-      byte[] buffer = new byte[length];
+-      inputStream.skip(position);
+-      int bytesRead = inputStream.read(buffer, 0, length);
++  public void read(String filepath, double length, double position, Promise promise) {
++    String base64Content;
++    try (InputStream inputStream = getInputStream(filepath)) {
++      byte[] buffer = new byte[(int) length];
++      long remaining = (long) position;
++      while (remaining > 0) {
++        long skipped = inputStream.skip(remaining);
++        if (skipped == 0) {
++          if (inputStream.read() == -1) {
++            break;
++          }
++          skipped = 1;
++        }
++        remaining -= skipped;
++      }
+
+-      String base64Content = Base64.encodeToString(buffer, 0, bytesRead, Base64.NO_WRAP);
++      int bytesRead = 0;
++      while (remaining <= 0 && bytesRead < buffer.length) {
++        int count = inputStream.read(buffer, bytesRead, buffer.length - bytesRead);
++        if (count == -1) {
++          break;
++        }
++        bytesRead += count;
++      }
+
+-      promise.resolve(base64Content);
++      base64Content = Base64.encodeToString(buffer, 0, bytesRead, Base64.NO_WRAP);
+     } catch (Exception ex) {
+       ex.printStackTrace();
+       reject(promise, filepath, ex);
++      return;
+     }
++    promise.resolve(base64Content);
+   }
+
+   @ReactMethod

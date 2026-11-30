@@ -108,8 +108,15 @@ export function receiveTo(
         onError?.(e instanceof Error ? e.message : 'Could not save file');
         throw e;
       });
-      // Not awaited: the transfer is done; the user picks a place after.
-      if (Platform.OS === 'ios') askWhere(path, onError, onSaved);
+      if (Platform.OS === 'ios') {
+        // Not awaited: the transfer is done; the user picks a place after.
+        askWhere(path, onError, onSaved);
+      } else {
+        onSaved?.({
+          name: path.split('/').pop()!,
+          folder: path.slice(0, path.lastIndexOf('/')),
+        });
+      }
     },
     discard() {
       pending = [];
@@ -159,9 +166,11 @@ export function placeOf(folder: string): string {
     [RNFS.DocumentDirectoryPath.replace(/^\/private/, ''), ['On My iPhone', 'WebDrop']],
     ['/Mobile Documents/com~apple~CloudDocs', ['iCloud Drive']],
     ['/File Provider Storage', ['On My iPhone']],
+    [RNFS.DownloadDirectoryPath, ['Download']],
   ];
   for (const [root, names] of roots) {
-    const at = (f + '/').indexOf(root + '/');
+    // DownloadDirectoryPath is undefined on iOS.
+    const at = root ? (f + '/').indexOf(root + '/') : -1;
     if (at >= 0) {
       const rest = f.slice(at + root.length).split('/').filter(Boolean);
       return [...names, ...rest].join(' › ');

@@ -15,7 +15,7 @@ import PressableScale from 'components/PressableScale';
 type Props = {
   /** Undefined when the id isn't in this device's history. */
   transfer?: TransferEntry;
-  /** Where received files were saved, by name (iOS "Save to…"). */
+  /** Where received files were saved, by name. */
   saved?: Record<string, { where: string; folder: string }>;
   /** Opens the Files app at a folder. */
   onShow?: (folder: string) => void;

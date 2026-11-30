@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { isEnded, type TransferView } from '@webdrop/client';
 
 export type ToastNote = {
@@ -29,6 +30,8 @@ export function transferToast(
     t.files.length === 1 ? t.files[0].name : `${t.files.length} files`;
   const sent = t.direction === 'out';
   if (t.status === 'done') {
+    // Android saves each file itself and toasts "Saved … to …" just before.
+    if (!sent && Platform.OS === 'android') return undefined;
     return {
       kind: 'success',
       message: sent

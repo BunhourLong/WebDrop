@@ -1,10 +1,5 @@
 import { useState } from 'react';
-import {
-  useRoom,
-  useTransfers,
-  type FileSink,
-  type OfferedFile,
-} from '@webdrop/client';
+import { useRoom, useTransfers } from '@webdrop/client';
 import { loadThisDevice } from '../../device';
 import { environment } from '../../environment';
 import { cloud } from '../../services/firebase';
@@ -12,6 +7,7 @@ import { createPeer } from '../../services/peer';
 import { storage } from '../../services/storage';
 import { useActiveTab } from '../../useActiveTab';
 import HomeScreen from './HomeScreen';
+import { download } from './download';
 
 /** One tab per browser joins the room; the others wait for it to close. */
 export default function HomeContainer() {
@@ -26,31 +22,6 @@ export default function HomeContainer() {
       </p>
     </main>
   );
-}
-
-/**
- * Collects a received file's chunks as Blob parts (never one big buffer) and
- * saves it through the browser's downloads once checked.
- */
-function download(file: OfferedFile): FileSink {
-  let parts: ArrayBuffer[] = [];
-  return {
-    write: async data => void parts.push(data),
-    async save() {
-      save(file, new Blob(parts, { type: file.mime }));
-      parts = [];
-    },
-    discard: () => void (parts = []),
-  };
-}
-
-function save(file: OfferedFile, blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = file.name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** Joins the network room on mount, keeps the peer list live, pairs, sends. */

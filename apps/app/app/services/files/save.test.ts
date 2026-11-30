@@ -32,7 +32,12 @@ jest.mock('react-native-fs', () => ({
 const fs = RNFS as jest.Mocked<typeof RNFS>;
 const bytes = new Uint8Array([104, 105]).buffer; // "hi"
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  // clearAllMocks keeps implementations, so one test's would leak into the next.
+  fs.exists.mockResolvedValue(false);
+  fs.moveFile.mockResolvedValue(undefined);
+});
 
 /** Receives `data` as `name` and saves it; the path it was moved to. */
 async function saveReceived(name: string, data: ArrayBuffer) {
@@ -157,6 +162,19 @@ test('Android: saves to Download/WebDrop without asking', async () => {
   expect(saveDocuments).not.toHaveBeenCalled();
 });
 
+test('Android: says where it saved: Download/WebDrop', async () => {
+  Platform.OS = 'android';
+  Object.defineProperty(Platform, 'Version', { get: () => 34 });
+  const onSaved = jest.fn();
+  const sink = receiveTo('hi.txt', undefined, onSaved);
+  await sink.write(bytes);
+  await sink.save();
+  expect(onSaved).toHaveBeenCalledWith({
+    name: 'hi.txt',
+    folder: '/download/WebDrop',
+  });
+});
+
 test('iOS: says where the file went, and opens Files at that folder', async () => {
   Platform.OS = 'ios';
   jest.mocked(saveDocuments).mockResolvedValueOnce([
@@ -184,7 +202,6 @@ test('iOS: says where the file went, and opens Files at that folder', async () =
 test('iOS: backing out still says where the file is: the WebDrop folder', async () => {
   Platform.OS = 'ios';
   jest.mocked(saveDocuments).mockRejectedValueOnce({ code: 'OPERATION_CANCELED' });
-  fs.exists.mockResolvedValue(false);
   const onSaved = jest.fn();
   const sink = receiveTo('a.txt', undefined, onSaved);
   await sink.write(bytes);
@@ -200,6 +217,7 @@ test('names folders the way the Files app does', () => {
     placeOf('/var/mobile/Containers/Shared/AppGroup/X/File Provider Storage/Music'),
   ).toBe('On My iPhone › Music');
   expect(placeOf('/Volumes/USB/Photos')).toBe('Photos');
+  expect(placeOf('/download/WebDrop')).toBe('Download › WebDrop');
 });
 
 test('remembers where each received file went, per transfer, locally', () => {

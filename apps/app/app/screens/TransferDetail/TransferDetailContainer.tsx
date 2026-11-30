@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Platform } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { loadHistory, type TransferEntry } from '@webdrop/client';
 import type { RootStack } from 'navigation';
@@ -32,9 +33,13 @@ export default function TransferDetailContainer({
     <TransferDetailScreen
       transfer={transfer}
       saved={saved}
-      onShow={folder => {
-        showFolder(folder).catch(() => {});
-      }}
+      onShow={
+        Platform.OS === 'ios'
+          ? folder => {
+              showFolder(folder).catch(() => {});
+            }
+          : undefined
+      }
       onBack={navigation.goBack}
     />
   );

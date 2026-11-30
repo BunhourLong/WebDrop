@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import type { TransferView } from '@webdrop/client';
 import { transferOutcome, transferToast } from './transferToast';
 
@@ -22,6 +23,16 @@ test('success both ways', () => {
     kind: 'success',
     message: 'Received photo.jpg from Laptop',
   });
+});
+
+test('Android: a received file gets no toast; its "Saved … to …" one stays', () => {
+  const os = Platform.OS;
+  Platform.OS = 'android';
+  const received = transferToast(t({ direction: 'in' }), 'Laptop');
+  const sent = transferToast(t({}), 'Laptop');
+  Platform.OS = os;
+  expect(received).toBeUndefined();
+  expect(sent?.message).toBe('Sent photo.jpg to Laptop');
 });
 
 test('failure says what broke', () => {

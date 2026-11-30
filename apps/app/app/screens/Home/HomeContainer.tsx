@@ -51,13 +51,16 @@ export default function HomeContainer() {
           setToast({
             message: `Saved ${saved.name} to ${placeOf(saved.folder)}`,
             kind: 'success',
-            action: {
-              label: 'Show in Files',
-              onPress: () =>
-                showFolder(saved.folder).catch(() =>
-                  setSendError('Could not open Files'),
-                ),
-            },
+            action:
+              Platform.OS === 'ios'
+                ? {
+                    label: 'Show in Files',
+                    onPress: () =>
+                      showFolder(saved.folder).catch(() =>
+                        setSendError('Could not open Files'),
+                      ),
+                  }
+                : undefined,
           });
         }),
       // Each finished transfer goes to local history, then to the cloud
