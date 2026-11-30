@@ -1,5 +1,9 @@
 # WebDrop
 
+<p align="center">
+  <img src=".github/webdrop.svg" width="560" alt="A phone and a browser pair through a PIN room, then files cross the WebRTC data channel">
+</p>
+
 Peer-to-peer file transfer between **Android** and the **web**, over WebRTC data
 channels, with a small socket.io service handling room/PIN pairing and SDP+ICE
 relay.
