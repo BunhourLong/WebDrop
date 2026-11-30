@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IceCandidate, SessionDescription } from '@webdrop/shared';
 import { MAX_FILES_PER_OFFER } from '@webdrop/shared/firestore';
 import type { CreatePeer, Peer, PeerOptions } from '../peer';
-import type { SignallingClient } from '../signaling.client';
+import { type SignallingClient, TURN_TIMEOUT_MS } from '../signaling.client';
 import {
   type IncomingTransfer,
   OFFER_TTL_MS,
@@ -40,6 +40,7 @@ function relay() {
       sendOffer: deliver('signal:offer'),
       sendAnswer: deliver('signal:answer'),
       sendIceCandidate: deliver('signal:ice-candidate'),
+      getTurnIceServers: async () => [],
     } as unknown as SignallingClient;
   };
   const listening = () =>
@@ -75,6 +76,7 @@ function network() {
     constructor(
       readonly peerId: string,
       readonly handlers: PeerOptions['handlers'],
+      readonly turn?: PeerOptions['getTurnIceServers'],
     ) {
       peers.push(this);
     }
@@ -93,10 +95,13 @@ function network() {
         });
       }
     }
+    // Like both apps' peers: TURN servers are asked for before each description.
     async createOffer() {
+      await this.turn?.();
       return this.setLocal('offer');
     }
     async createAnswer() {
+      await this.turn?.();
       this.remote = true;
       return this.setLocal('answer');
     }
@@ -140,8 +145,8 @@ function network() {
       this.other?.handlers.onClose?.();
     }
   }
-  const createPeer: CreatePeer = ({ peerId, handlers }) =>
-    new FakePeer(peerId, handlers);
+  const createPeer: CreatePeer = ({ peerId, handlers, getTurnIceServers }) =>
+    new FakePeer(peerId, handlers, getTurnIceServers);
   return { peers, ice, createPeer, wire };
 }
 
@@ -159,6 +164,31 @@ const sameBytes = (a: ArrayBuffer, b: ArrayBuffer) => {
 };
 
 describe('sendFiles / onIncomingTransfer', () => {
+  it('passes the signalling client TURN credential request to the sending peer', async () => {
+    const { A } = relay();
+    const iceServers = [{ urls: ['turn:relay.test'] }];
+    const getTurnIceServers = vi
+      .spyOn(A, 'getTurnIceServers')
+      .mockResolvedValue(iceServers);
+    const createPeer = vi.fn(network().createPeer);
+    const send = sendFiles(
+      { roomId: 'r', createPeer, client: A },
+      'B',
+      [file(1)],
+      {
+        onEnd: () => {},
+      },
+    );
+    try {
+      const requestTurn = createPeer.mock.calls[0][0].getTurnIceServers;
+      expect(requestTurn).toBeTypeOf('function');
+      await expect(requestTurn?.()).resolves.toEqual(iceServers);
+      expect(getTurnIceServers).toHaveBeenCalled();
+    } finally {
+      send.cancel();
+    }
+  });
+
   it('offer → accept → the file arrives; both end done and clean up', async () => {
     const { A, B, listening } = relay();
     const net = network();
@@ -507,6 +537,21 @@ describe('resume after the channel drops', () => {
     expect(sameBytes(t.got[0], t.sent.data)).toBe(true);
   });
 
+  it('a resume waits out both sides asking for TURN servers', async () => {
+    vi.useFakeTimers();
+    const t = dropped();
+    await vi.advanceTimersByTimeAsync(0);
+    const slowTurn = () =>
+      new Promise<[]>(r => setTimeout(() => r([]), TURN_TIMEOUT_MS));
+    vi.spyOn(t.A, 'getTurnIceServers').mockImplementation(slowTurn);
+    vi.spyOn(t.B, 'getTurnIceServers').mockImplementation(slowTurn);
+
+    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS + 2 * TURN_TIMEOUT_MS);
+    vi.useRealTimers();
+
+    expect(t.ends.sort()).toEqual(['A:done', 'B:done']);
+  });
+
   it('ends CHANNEL_LOST on both sides when the device stays away', async () => {
     vi.useFakeTimers();
     const t = dropped();
@@ -594,7 +639,10 @@ describe('resume after the channel drops', () => {
     t.reload(prompted);
 
     t.comeBack(); // a re-offer: prompt
-    await vi.advanceTimersByTimeAsync(2 * OPEN_TIMEOUT_MS); // its retry
+    // The unanswered re-offer expires, then its retry.
+    await vi.advanceTimersByTimeAsync(
+      2 * OPEN_TIMEOUT_MS + 2 * TURN_TIMEOUT_MS,
+    );
 
     expect(prompted).toHaveBeenCalledOnce();
     expect(t.ends).toEqual(['A:declined']);

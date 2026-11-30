@@ -3,7 +3,7 @@ import type { Peer, PeerId } from '@webdrop/shared';
 import type { Outcome } from '@webdrop/shared/firestore';
 import type { RoomHooks } from '../cloud';
 import { addHistory, type TransferEntry } from '../history';
-import type { CreatePeer } from '../peer';
+import type { ConnectionPath, CreatePeer } from '../peer';
 import type { Storage } from '../storage';
 import { isTrusted, loadTrusted } from '../trusted';
 import type { RoomLink } from '../useRoom';
@@ -78,6 +78,7 @@ type Running = {
   totalBytes: number;
   startedAt: number;
   sha256?: string[];
+  connectionPath?: ConnectionPath;
 };
 
 /** The engine's outcome as history stores it (Outcome). */
@@ -152,6 +153,7 @@ export function useTransfers(
       direction: run.direction,
       outcome: result,
       totalBytes: run.totalBytes,
+      ...(run.connectionPath && { connectionPath: run.connectionPath }),
       files: run.files.map((f, i) => ({
         name: f.name,
         sizeBytes: f.size,
@@ -181,6 +183,17 @@ export function useTransfers(
       onProgress: ({ percent, speed }: { percent: number; speed: number }) =>
         update(id(), { status, percent, speed }),
       onInterrupted: () => update(id(), { status: 'interrupted' }),
+      onConnectionPath(path: ConnectionPath) {
+        const run = running.current.get(id());
+        if (
+          run &&
+          (path === 'relay' ||
+            !run.connectionPath ||
+            run.connectionPath === 'unknown')
+        ) {
+          run.connectionPath = path;
+        }
+      },
       onHashes(sha256: string[]) {
         const run = running.current.get(id());
         if (run) run.sha256 = sha256;

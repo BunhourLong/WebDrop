@@ -47,7 +47,34 @@ const envSchema = z.object({
     .trim()
     .toLowerCase()
     .default(''),
-});
+  /**
+   * TURN fallback via Cloudflare Realtime TURN: the TURN key's ID and API
+   * token from the Cloudflare dashboard. Empty = no TURN. Server-only: never
+   * sent, never logged.
+   */
+  CLOUDFLARE_TURN_KEY_ID: z.string().trim().default(''),
+  CLOUDFLARE_TURN_API_TOKEN: z.string().trim().default(''),
+  /**
+   * How long issued TURN credentials stay valid, in milliseconds. Sent to
+   * Cloudflare as whole seconds, rounded up.
+   */
+  TURN_CREDENTIAL_TTL_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(172_800_000) // Cloudflare's maximum TTL: 48 hours.
+    .default(3_600_000),
+}).refine(
+  (e) =>
+    (e.CLOUDFLARE_TURN_KEY_ID.length > 0) ===
+    (e.CLOUDFLARE_TURN_API_TOKEN.length > 0),
+  {
+    message:
+      'set both CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN, ' +
+      'or neither',
+    path: ['CLOUDFLARE_TURN_API_TOKEN'],
+  },
+);
 
 export type Env = z.infer<typeof envSchema>;
 

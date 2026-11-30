@@ -3,14 +3,57 @@
  * own services/: apps/app with react-native-webrtc, apps/web with the
  * browser's RTCPeerConnection.
  */
-import type { IceCandidate, PeerId, SessionDescription } from '@webdrop/shared';
+import type {
+  IceCandidate,
+  IceServerConfig,
+  PeerId,
+  SessionDescription,
+} from '@webdrop/shared';
 
 export interface PeerEvents {
   onIceCandidate(candidate: IceCandidate): void;
   onConnectionStateChange(state: PeerConnectionState): void;
+  onConnectionPath(path: ConnectionPath): void;
   onData(chunk: ArrayBuffer): void;
   onOpen(): void;
   onClose(): void;
+}
+
+export type ConnectionPath = 'direct' | 'relay' | 'unknown';
+
+type IceStats = {
+  type?: string;
+  selectedCandidatePairId?: string;
+  localCandidateId?: string;
+  remoteCandidateId?: string;
+  candidateType?: string;
+};
+
+export async function getSelectedConnectionPath(
+  getStats: () => Promise<Pick<ReadonlyMap<string, unknown>, 'get' | 'values'>>,
+): Promise<ConnectionPath> {
+  try {
+    const stats = await getStats();
+    const transport = (Array.from(stats.values()) as IceStats[]).find(
+      row => row.type === 'transport' && row.selectedCandidatePairId,
+    );
+    if (!transport?.selectedCandidatePairId) return 'unknown';
+
+    const pair = stats.get(transport.selectedCandidatePairId) as
+      | IceStats
+      | undefined;
+    const local =
+      pair?.localCandidateId &&
+      (stats.get(pair.localCandidateId) as IceStats | undefined)?.candidateType;
+    const remote =
+      pair?.remoteCandidateId &&
+      (stats.get(pair.remoteCandidateId) as IceStats | undefined)
+        ?.candidateType;
+    if (local === 'relay' || remote === 'relay') return 'relay';
+    return local && remote ? 'direct' : 'unknown';
+  } catch {
+    return 'unknown';
+  }
 }
 
 export type PeerConnectionState =
@@ -24,6 +67,7 @@ export type PeerConnectionState =
 export interface PeerOptions {
   peerId: PeerId;
   iceServers: string[];
+  getTurnIceServers?(): Promise<IceServerConfig[]>;
   handlers: Partial<PeerEvents>;
 }
 

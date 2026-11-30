@@ -30,8 +30,8 @@ import type {
 } from '@webdrop/shared';
 import { MAX_FILES_PER_OFFER } from '@webdrop/shared/firestore';
 import { uuidV4 } from '../device';
-import type { CreatePeer } from '../peer';
-import type { SignallingClient } from '../signaling.client';
+import type { ConnectionPath, CreatePeer } from '../peer';
+import { type SignallingClient, TURN_TIMEOUT_MS } from '../signaling.client';
 import {
   createReceiver,
   createSender,
@@ -82,6 +82,7 @@ function link(
   handlers: {
     onData(data: ArrayBuffer): void;
     onOpen?(): void;
+    onConnectionPath?(path: ConnectionPath): void;
     onEnd(outcome: TransferOutcome): void;
   },
 ) {
@@ -111,7 +112,9 @@ function link(
   const peer = createPeer({
     peerId: remote,
     iceServers,
+    getTurnIceServers: () => client.getTurnIceServers(),
     handlers: {
+      onConnectionPath: handlers.onConnectionPath,
       onIceCandidate: c => (held ? held.push(c) : relay(c)),
       onOpen() {
         opened = true;
@@ -241,6 +244,7 @@ export function sendFiles(
     };
     const c = link(deps, roomId, remote, {
       onData: d => sender.receive(d),
+      onConnectionPath: events.onConnectionPath,
       // Data starts with the receiver's `resume` (where it is, 0 at first).
       onOpen() {
         opened = true;
@@ -259,10 +263,11 @@ export function sendFiles(
     });
     conn = c;
     // Unanswered (lost, or never decided): give the pair back. A resume
-    // is answered without a person, so it gets the open timeout.
+    // is answered without a person, so it gets the open timeout plus both
+    // sides' TURN requests (each peer asks before its offer or answer).
     const expiry = setTimeout(
       () => c.finish(resuming ? 'CHANNEL_LOST' : 'expired'),
-      resuming ? OPEN_TIMEOUT_MS : OFFER_TTL_MS,
+      resuming ? OPEN_TIMEOUT_MS + 2 * TURN_TIMEOUT_MS : OFFER_TTL_MS,
     );
     client.socket.on('signal:answer', onAnswer);
     c.peer
@@ -409,6 +414,7 @@ export function onIncomingTransfer(
         function attempt(remote: PeerId, offered: SessionDescription) {
           const c = link(deps, roomId, remote, {
             onData: d => receiver.receive(d),
+            onConnectionPath: events.onConnectionPath,
             onOpen() {
               opened = true;
               clearTimeout(hold);

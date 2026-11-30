@@ -203,6 +203,11 @@ export function getRoomState(roomKey: RoomId): RoomState | undefined {
   return store.getRoom(roomKey) ? stateOf(roomKey) : undefined;
 }
 
+/** The room `peerId` has joined, if any. */
+export function roomOf(peerId: PeerId): RoomId | undefined {
+  return store.findRoomIdByPeer(peerId);
+}
+
 /** True when `peerId` is a member of `roomId` — used to authorise relays. */
 export function isPeerInRoom(roomId: RoomId, peerId: PeerId): boolean {
   return store.getRoom(roomId)?.peers.has(peerId) ?? false;

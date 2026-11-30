@@ -4,8 +4,13 @@
  * the answerer receives it through `datachannel`.
  */
 import { RTCPeerConnection } from 'react-native-webrtc';
-import { LOW_WATER, type CreatePeer } from '@webdrop/client';
+import {
+  getSelectedConnectionPath,
+  LOW_WATER,
+  type CreatePeer,
+} from '@webdrop/client';
 import type { IceCandidate, SessionDescription } from '@webdrop/shared';
+import { environment } from '@environments/environment';
 
 type Channel = ReturnType<RTCPeerConnection['createDataChannel']>;
 
@@ -14,10 +19,18 @@ const toDescription = (d: {
   sdp?: string;
 }): SessionDescription => ({ type: d.type, sdp: d.sdp ?? '' });
 
-export const createPeer: CreatePeer = ({ peerId, iceServers, handlers }) => {
-  const pc = new RTCPeerConnection({
+export const createPeer: CreatePeer = ({
+  peerId,
+  iceServers,
+  getTurnIceServers,
+  handlers,
+}) => {
+  const forceRelay = __DEV__ && environment.FORCE_TURN_RELAY;
+  const config = {
     iceServers: iceServers.map(urls => ({ urls })),
-  });
+    iceTransportPolicy: forceRelay ? 'relay' : 'all',
+  } as const;
+  const pc = new RTCPeerConnection(config);
   let channel: Channel | undefined;
   // react-native-webrtc updates channel.bufferedAmount only from async native
   // events, so a synchronous send loop would read a stale 0. Count what we
@@ -25,11 +38,36 @@ export const createPeer: CreatePeer = ({ peerId, iceServers, handlers }) => {
   let queued = 0;
   let onLow: (() => void) | undefined; // the sender waiting in drained()
 
+  async function configureTurn() {
+    if (!getTurnIceServers) return;
+    const turn = await getTurnIceServers();
+    if (pc.signalingState === 'closed') throw new Error('Peer closed');
+    if (turn.length === 0) return;
+    try {
+      pc.setConfiguration({
+        ...config,
+        iceServers: [...config.iceServers, ...turn],
+      });
+    } catch {
+      // The peer keeps its original ICE configuration if the update is rejected.
+      // shortcut: react-native-webrtc applies the list later on the native
+      // side and drops its errors, so only a JS-side throw lands here; look
+      // at the native call if a device never gets a relay candidate.
+    }
+  }
+
   const wire = (c: Channel) => {
     channel = c;
     c.binaryType = 'arraybuffer';
     c.bufferedAmountLowThreshold = LOW_WATER;
-    c.onopen = () => handlers.onOpen?.();
+    c.onopen = () => {
+      if (handlers.onConnectionPath) {
+        getSelectedConnectionPath(() => pc.getStats()).then(
+          handlers.onConnectionPath,
+        );
+      }
+      handlers.onOpen?.();
+    };
     c.onclose = () => handlers.onClose?.();
     c.onmessage = (e: { data: ArrayBuffer }) => handlers.onData?.(e.data);
     c.onbufferedamountlow = () => {
@@ -62,12 +100,14 @@ export const createPeer: CreatePeer = ({ peerId, iceServers, handlers }) => {
       return pc.connectionState;
     },
     async createOffer() {
+      await configureTurn();
       wire(pc.createDataChannel('webdrop'));
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       return toDescription(offer);
     },
     async createAnswer(offer) {
+      await configureTurn();
       await pc.setRemoteDescription(offer);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
