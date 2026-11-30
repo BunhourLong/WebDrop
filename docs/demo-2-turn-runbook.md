@@ -21,7 +21,7 @@ Use a fresh transfer between trials, reset the destination, and confirm the sele
 | --- | --- |
 | Baseline | Existing deployment/build and its ordinary ICE configuration, before enabling TURN changes; record selected pair. This measures the starting experience, not a guaranteed path type. |
 | Direct | Staging build with TURN available, normal ICE policy, direct connectivity available. Selected pair must have no `relay` candidate; otherwise record path mismatch. |
-| Forced relay | Start the web build with `VITE_FORCE_TURN_RELAY=true` or set `FORCE_TURN_RELAY: true` in `apps/app/app/environments/environment.ts` for an Android debug build. Verify at least one selected candidate is `relay`. |
+| Forced relay | Start the web build with `VITE_FORCE_TURN_RELAY=true` or set `FORCE_TURN_RELAY: true` in `apps/app/app/environments/environment.ts` for a native debug build. Verify at least one selected candidate is `relay`. |
 | Automatic fallback | Use the default ICE policy on an isolated network where signalling and TURN remain reachable. First confirm that pairing works and a transfer fails with TURN disabled. Enable TURN and repeat. Verify a selected `relay` pair and a matching checksum in both directions. Restore network rules afterward. |
 
 If a profile cannot be configured, or selected-pair evidence is unavailable, mark it **not run / unverified**, not a pass. Use six rows per profile:

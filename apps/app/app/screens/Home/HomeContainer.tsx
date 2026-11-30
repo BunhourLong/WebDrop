@@ -9,7 +9,7 @@ import {
 } from '@webdrop/client';
 import { environment } from '@environments/environment';
 import { saveReceived, sha256Of } from 'services/files/save';
-import { readPicked, type PickedFile } from 'services/files/pick';
+import { hashPicked, readPicked, type PickedFile } from 'services/files/pick';
 import { cloud } from 'services/firebase';
 import { storage } from 'services/storage/storage';
 import { createPeer } from 'services/webrtc/peer';
@@ -37,7 +37,7 @@ export default function HomeContainer() {
   const { transfers, send, accept, decline, cancel, resume, dismiss } =
     useTransfers(link, createPeer, {
       iceServers: environment.ICE_SERVERS,
-      useTurn: Platform.OS === 'android',
+      useTurn: true,
       paceReceive: true,
       sha256: sha256Of,
       onFile: (file: OfferedFile, data: ArrayBuffer) => {
@@ -81,6 +81,7 @@ export default function HomeContainer() {
           name: f.name,
           mime: f.mime,
           data: await readPicked(f),
+          sha256: await hashPicked(f),
         })),
       );
       setSendError(send(peer, outgoing));

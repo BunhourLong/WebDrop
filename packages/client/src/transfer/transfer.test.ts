@@ -200,7 +200,7 @@ describe('resume after the channel drops', () => {
   };
 
   /** A link that goes down after the receiver has `cut` chunks. */
-  function droppingLink(data: ArrayBuffer, cut: number) {
+  function droppingLink(data: ArrayBuffer, cut: number, prehash?: string) {
     let up = true;
     let dropped = false;
     const sent: number[] = [];
@@ -236,7 +236,7 @@ describe('resume after the channel drops', () => {
           }
         },
       },
-      [{ fileId: ids[0], data }],
+      [{ fileId: ids[0], data, ...(prehash ? { sha256: prehash } : {}) }],
       {
         onEnd: o => {
           ends.sender = o;
@@ -276,6 +276,23 @@ describe('resume after the channel drops', () => {
       expect(digest(t.got()!)).toBe(digest(data));
     },
   );
+
+  it('resumes at the exact requested chunk when hashes are precomputed', async () => {
+    const data = big();
+    const expected = bytesToHex(sha256(new Uint8Array(data)));
+    const t = droppingLink(data, 165, expected);
+
+    await t.sender.start();
+    expect(t.ends).toEqual({ sender: '', receiver: '' });
+
+    t.reconnect();
+    await t.senderDone;
+
+    expect(t.sent[0]).toBe(165);
+    expect(t.sent).toHaveLength(320 - 165);
+    expect(t.ends).toEqual({ sender: 'done', receiver: 'done' });
+    expect(bytesToHex(sha256(new Uint8Array(t.got()!)))).toBe(expected);
+  });
 
   const token = ids[1];
 
@@ -361,6 +378,69 @@ describe('sender hashing (DESIGN §2.1)', () => {
         'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
       ],
     });
+  });
+
+  it('sends precomputed digests verbatim and a receiver accepts end to end', async () => {
+    const sentinel = 'aa'.repeat(32);
+    const { channel, frames } = recorder();
+    const onHashes = vi.fn();
+    await createSender(
+      channel,
+      [{ fileId: ids[0], data: bytes(10), sha256: sentinel }],
+      { onHashes, onEnd: () => {} },
+    ).start();
+    expect(frames.at(-1)).toEqual({ kind: 'done', sha256: [sentinel] });
+    expect(onHashes).toHaveBeenCalledExactlyOnceWith([sentinel]);
+
+    const sizes = [2 * CHUNK_SIZE + 1, 0];
+    const files = sizes.map((n, i) => {
+      const data = bytes(n);
+      return {
+        fileId: ids[i],
+        data,
+        sha256: bytesToHex(sha256(new Uint8Array(data))),
+      };
+    });
+    const got = new Map<string, ArrayBuffer>();
+    const ends = { sender: '', receiver: '' };
+    let doneFrame: ReturnType<typeof decodeFrame>;
+    let sender: ReturnType<typeof createSender>;
+    const receiver = createReceiver(
+      {
+        bufferedAmount: 0,
+        send: b => sender.receive(b),
+        drained: async () => {},
+      },
+      offerOf(sizes),
+      {
+        onFile: (file, data) => got.set(file.fileId, data),
+        onEnd: o => (ends.receiver = o),
+      },
+    );
+    sender = createSender(
+      {
+        bufferedAmount: 0,
+        send: b => {
+          const f = decodeFrame(b);
+          if (f?.kind === 'done') doneFrame = f;
+          receiver.receive(b);
+        },
+        drained: async () => {},
+      },
+      files,
+      { onEnd: o => (ends.sender = o) },
+    );
+    await sender.start();
+
+    expect(doneFrame).toEqual({
+      kind: 'done',
+      sha256: files.map(f => f.sha256),
+    });
+    expect(new Uint8Array(got.get(ids[0])!)).toEqual(
+      new Uint8Array(files[0].data),
+    );
+    expect(got.get(ids[1])!.byteLength).toBe(0);
+    expect(ends).toEqual({ sender: 'done', receiver: 'done' });
   });
 });
 

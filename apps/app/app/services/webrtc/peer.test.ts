@@ -1,5 +1,5 @@
 import { LOW_WATER } from '@webdrop/client';
-import { Platform } from 'react-native';
+import { environment } from '@environments/environment';
 import { createPeer } from './peer';
 
 // jest has no native WebRTC: a fake with just what peer.ts touches.
@@ -83,7 +83,7 @@ test('offerer opens an arraybuffer channel; data, ICE and send are wired', async
   expect(onIceCandidate.mock.calls[0][0]).toMatchObject({ candidate: 'c' });
 });
 
-test('configures temporary TURN servers before Android gathers ICE on either side', async () => {
+test('configures temporary TURN servers before gathering ICE on either side', async () => {
   const turn = { urls: ['turn:relay.test'], username: 'temporary', credential: 'token' };
   const options = {
     peerId: 'a',
@@ -127,8 +127,20 @@ test('keeps the original ICE configuration when credentials are unavailable', as
   expect(MockPC.last.setConfiguration).not.toHaveBeenCalled();
 });
 
-test('reports the selected Android ICE route when the data channel opens', async () => {
-  jest.replaceProperty(Platform, 'OS', 'android');
+test('forces relay ICE policy in debug builds when FORCE_TURN_RELAY is enabled', () => {
+  jest.replaceProperty(
+    environment as { FORCE_TURN_RELAY: boolean },
+    'FORCE_TURN_RELAY',
+    true,
+  );
+  createPeer({ peerId: 'a', iceServers: ['stun:x'], handlers: {} });
+  expect(MockPC.last.config).toEqual({
+    iceServers: [{ urls: 'stun:x' }],
+    iceTransportPolicy: 'relay',
+  });
+});
+
+test('reports the selected ICE route when the data channel opens', async () => {
   let pathReported!: (path: string) => void;
   const path = new Promise<string>(resolve => { pathReported = resolve; });
   createPeer({ peerId: 'a', iceServers: [], handlers: { onConnectionPath: pathReported } });

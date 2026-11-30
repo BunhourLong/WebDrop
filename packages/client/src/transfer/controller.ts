@@ -68,6 +68,8 @@ export interface OutgoingFile {
   name: string;
   mime: string;
   data: ArrayBuffer;
+  /** Precomputed SHA-256 (hex) from native code; skips JS hashing while streaming. */
+  sha256?: string;
 }
 
 export interface IncomingTransfer {

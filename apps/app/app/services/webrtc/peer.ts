@@ -4,7 +4,6 @@
  * the answerer receives it through `datachannel`.
  */
 import { RTCPeerConnection } from 'react-native-webrtc';
-import { Platform } from 'react-native';
 import {
   getSelectedConnectionPath,
   LOW_WATER,
@@ -26,7 +25,7 @@ export const createPeer: CreatePeer = ({
   getTurnIceServers,
   handlers,
 }) => {
-  const forceRelay = __DEV__ && Platform.OS === 'android' && environment.FORCE_TURN_RELAY;
+  const forceRelay = __DEV__ && environment.FORCE_TURN_RELAY;
   const config = {
     iceServers: iceServers.map(urls => ({ urls })),
     iceTransportPolicy: forceRelay ? 'relay' : 'all',
@@ -56,8 +55,10 @@ export const createPeer: CreatePeer = ({
     c.binaryType = 'arraybuffer';
     c.bufferedAmountLowThreshold = LOW_WATER;
     c.onopen = () => {
-      if (Platform.OS === 'android' && handlers.onConnectionPath) {
-        getSelectedConnectionPath(() => pc.getStats()).then(handlers.onConnectionPath);
+      if (handlers.onConnectionPath) {
+        getSelectedConnectionPath(() => pc.getStats()).then(
+          handlers.onConnectionPath,
+        );
       }
       handlers.onOpen?.();
     };

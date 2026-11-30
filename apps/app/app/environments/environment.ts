@@ -12,7 +12,7 @@ export const environment = {
    * addresses are hidden; empty = local network only.
    */
   ICE_SERVERS: ['stun:stun.l.google.com:19302'] as string[],
-  /** Force relay on Android debug builds when verifying a TURN deployment. */
+  /** Force relay on debug builds when verifying a TURN deployment. */
   FORCE_TURN_RELAY: false,
   /**
    * true: use the local Firebase emulators (`npm run firebase:emulators`)

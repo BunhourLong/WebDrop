@@ -113,7 +113,7 @@ function endpoint(channel: Channel, events: TransferEvents) {
 
 export function createSender(
   channel: Channel,
-  files: { fileId: string; data: ArrayBuffer }[],
+  files: { fileId: string; data: ArrayBuffer; sha256?: string }[],
   events: TransferEvents,
 ): Transfer & { start(): Promise<void>; pause(): void } {
   const self = endpoint(channel, {
@@ -122,14 +122,17 @@ export function createSender(
       events.onEnd(outcome);
     },
   });
-  const digests: string[] = [];
+  const prehashed = files.length > 0 && files.every(f => Boolean(f.sha256));
+  const digests: string[] = prehashed ? files.map(f => f.sha256!) : [];
   const offsets = [0];
   for (const file of files) {
     offsets.push(offsets[offsets.length - 1] + file.data.byteLength);
   }
   const totalBytes = offsets[files.length];
   // checkpoints[f][n]: file f's hash state before chunk n·CHECKPOINT_CHUNKS.
-  const checkpoints: ReturnType<typeof sha256.create>[][] = files.map(() => []);
+  const checkpoints: ReturnType<typeof sha256.create>[][] = prehashed
+    ? []
+    : files.map(() => []);
   let run = 0;
   let receiveWindow = Infinity;
   let acknowledged = 0;
@@ -160,12 +163,19 @@ export function createSender(
     try {
       for (let f = file; f < files.length; f++) {
         const { fileId, data } = files[f];
-        const from = f === file ? chunk - (chunk % CHECKPOINT_CHUNKS) : 0;
-        // Hashed while streaming: ~3 MB/s without a JIT (Hermes), so
-        // hashing up front would freeze the app before the first chunk.
-        const hash = from
-          ? checkpoints[f][from / CHECKPOINT_CHUNKS].clone()
-          : sha256.create();
+        const from =
+          f === file
+            ? prehashed
+              ? chunk
+              : chunk - (chunk % CHECKPOINT_CHUNKS)
+            : 0;
+        // Hashed while streaming unless prehashed: ~3 MB/s without a JIT (Hermes),
+        // so hashing up front in JS would freeze the app before the first chunk.
+        const hash = prehashed
+          ? undefined
+          : from
+            ? checkpoints[f][from / CHECKPOINT_CHUNKS].clone()
+            : sha256.create();
         for (const c of chunksOf(fileId, data, from)) {
           const end = offsets[f] + c.index * CHUNK_SIZE + c.data.byteLength;
           // WebRTC's buffer can be empty while decoded messages are still
@@ -180,13 +190,15 @@ export function createSender(
           // loop takes over and this one just stays parked.
           if (channel.bufferedAmount > HIGH_WATER) await channel.drained();
           if (stale()) return;
-          if (c.index % CHECKPOINT_CHUNKS === 0) {
-            checkpoints[f][c.index / CHECKPOINT_CHUNKS] = hash.clone();
+          if (hash) {
+            if (c.index % CHECKPOINT_CHUNKS === 0) {
+              checkpoints[f][c.index / CHECKPOINT_CHUNKS] = hash.clone();
+            }
+            hash.update(new Uint8Array(c.data));
           }
-          hash.update(new Uint8Array(c.data));
           self.post(c);
         }
-        digests[f] = bytesToHex(hash.digest());
+        if (hash) digests[f] = bytesToHex(hash.digest());
       }
       if (stale()) return;
       events.onHashes?.(digests);
@@ -201,6 +213,7 @@ export function createSender(
     if (file > digests.length || file > files.length) return false;
     if (file === files.length) return chunk === 0;
     const total = Math.ceil(files[file].data.byteLength / CHUNK_SIZE);
+    if (prehashed) return chunk <= total;
     const from = chunk - (chunk % CHECKPOINT_CHUNKS);
     return (
       chunk <= total && (!from || !!checkpoints[file][from / CHECKPOINT_CHUNKS])
