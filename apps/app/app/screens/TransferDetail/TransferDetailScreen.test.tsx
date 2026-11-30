@@ -54,3 +54,28 @@ test('an unknown id says so, and Back still works', async () => {
   );
   expect(onBack).toHaveBeenCalled();
 });
+
+test('a received file says where it was saved, and shows it in Files', async () => {
+  const onShow = jest.fn();
+  await act(() => {
+    tree = ReactTestRenderer.create(
+      <TransferDetailScreen
+        transfer={{ ...transfer, direction: 'received' }}
+        saved={{
+          'one.bin': { where: 'In iCloud Drive › Downloads', folder: '/icloud/Downloads' },
+        }}
+        onShow={onShow}
+        onBack={jest.fn()}
+      />,
+    );
+  });
+  expect(texts()).toContain('In iCloud Drive › Downloads');
+  const buttons = tree.root.findAll(
+    n => n.props.accessibilityRole === 'button' && n.props.onPress && typeof n.type !== 'string',
+  );
+  const show = buttons.find(b =>
+    b.findAllByType(Text).some(t => t.props.children === 'Show in Files'),
+  )!;
+  await act(() => show.props.onPress());
+  expect(onShow).toHaveBeenCalledWith('/icloud/Downloads');
+});

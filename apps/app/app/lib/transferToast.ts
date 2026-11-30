@@ -3,6 +3,7 @@ import { isEnded, type TransferView } from '@webdrop/client';
 export type ToastNote = {
   message: string;
   kind: 'success' | 'error' | 'neutral';
+  action?: { label: string; onPress(): void };
 };
 
 /** Why a transfer failed, in words; anything else gets "Try again." */

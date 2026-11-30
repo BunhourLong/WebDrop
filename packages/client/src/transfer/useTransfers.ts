@@ -13,7 +13,7 @@ import {
   type IncomingTransfer,
   type OutgoingFile,
 } from './controller';
-import type { OfferedFile, TransferOutcome } from './transfer';
+import type { FileSink, OfferedFile, TransferOutcome } from './transfer';
 
 /** One transfer as a screen shows it. */
 export type TransferView = {
@@ -46,8 +46,8 @@ export type TransferView = {
 
 export type TransferOptions = {
   iceServers?: string[];
-  /** A received file, checked (SHA-256) and whole. */
-  onFile(file: OfferedFile, data: ArrayBuffer, from: PeerId): void;
+  /** A phone: have senders bound what they queue ahead of it. */
+  paceReceive?: boolean;
   /** A transfer with `peer` finished `done`, either way. */
   onDone?(peer: PeerId): void;
   /**
@@ -59,7 +59,16 @@ export type TransferOptions = {
   hooks?: RoomHooks;
   /** The device behind a socket id, for the log (its uuid and label). */
   peerOf?(peer: PeerId): Peer | undefined;
-};
+} & (
+  | {
+      /** A received file, checked (SHA-256) and whole, in memory. */
+      onFile(file: OfferedFile, data: ArrayBuffer, from: PeerId): void;
+    }
+  | {
+      /** Streams a received file to disk; saved once checked (FileSink). */
+      open(file: OfferedFile, from: PeerId, offerId: string): FileSink;
+    }
+);
 
 /** What the log needs about a transfer, gathered while it runs. */
 type Running = {
@@ -291,11 +300,23 @@ export function useTransfers(
       if (!transfer) return;
       incoming.current.delete(id);
       update(id, { status: 'receiving' });
-      const { cancel } = transfer.accept({
+      const options = optionsRef.current;
+      const base = {
         ...events(() => id, transfer.from, 'receiving'),
-        onFile: (file, data) =>
-          optionsRef.current.onFile(file, data, transfer.from),
-      });
+        paceReceive: options.paceReceive,
+      };
+      const { cancel } = transfer.accept(
+        'open' in options
+          ? {
+              ...base,
+              open: file =>
+                options.open(file, transfer.from, transfer.offer.offerId),
+            }
+          : {
+              ...base,
+              onFile: (file, data) => options.onFile(file, data, transfer.from),
+            },
+      );
       cancels.current.set(id, cancel);
     },
     [events, update],

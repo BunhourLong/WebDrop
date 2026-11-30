@@ -35,8 +35,10 @@ import type { SignallingClient } from '../signaling.client';
 import {
   createReceiver,
   createSender,
+  sizeOf,
   type Channel,
-  type OfferedFile,
+  type ReceiverEvents,
+  type SourceFile,
   type TransferEvents,
   type TransferOutcome,
 } from './transfer';
@@ -63,20 +65,12 @@ export interface TransferDeps {
   peerOf?(peer: PeerId): Peer | undefined;
 }
 
-export interface OutgoingFile {
-  name: string;
-  mime: string;
-  data: ArrayBuffer;
-}
+export type OutgoingFile = { name: string; mime: string } & SourceFile;
 
 export interface IncomingTransfer {
   from: PeerId;
   offer: TransferOffer;
-  accept(
-    events: TransferEvents & {
-      onFile(file: OfferedFile, data: ArrayBuffer): void;
-    },
-  ): { cancel(): void };
+  accept(events: ReceiverEvents): { cancel(): void };
   decline(): void;
 }
 
@@ -193,13 +187,13 @@ export function sendFiles(
   const withIds = files.map(f => ({ ...f, fileId: uuidV4() }));
   const offer: TransferOffer = {
     offerId: uuidV4(),
-    files: withIds.map(({ fileId, name, mime, data }) => ({
-      fileId,
-      name,
-      mime,
-      size: data.byteLength,
+    files: withIds.map(f => ({
+      fileId: f.fileId,
+      name: f.name,
+      mime: f.mime,
+      size: sizeOf(f),
     })),
-    totalBytes: files.reduce((sum, f) => sum + f.data.byteLength, 0),
+    totalBytes: files.reduce((sum, f) => sum + sizeOf(f), 0),
     expiresAt: Date.now() + OFFER_TTL_MS,
   };
   const device = deps.peerOf?.(to)?.deviceUuid;

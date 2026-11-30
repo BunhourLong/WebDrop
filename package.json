@@ -26,9 +26,13 @@
     "firebase:rules:check": "npm run rules:check --workspace @webdrop/firebase",
     "firebase:test": "tsx firebase/scripts/with-emulators.ts \"npm run test:emulator --workspace @webdrop/firebase && npm run test:emulator --workspace @webdrop/web\"",
     "firebase:deploy:dev": "npm run firebase:rules:check && firebase deploy --only firestore:rules,firestore:indexes -P dev",
-    "firebase:deploy:prod": "npm run firebase:rules:check && firebase deploy --only firestore:rules,firestore:indexes -P prod"
+    "firebase:deploy:prod": "npm run firebase:rules:check && firebase deploy --only firestore:rules,firestore:indexes -P prod",
+    "postinstall": "patch-package"
   },
   "engines": {
     "node": ">= 22.12.0"
+  },
+  "devDependencies": {
+    "patch-package": "8.0.0"
   }
 }

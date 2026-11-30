@@ -1,0 +1,44 @@
+import RNFS from 'react-native-fs';
+import { sendable } from './pick';
+
+jest.mock('@react-native-documents/picker', () => ({}));
+jest.mock('react-native-fs', () => ({
+  CachesDirectoryPath: '/cache',
+  read: jest.fn(async () => 'AQID'), // bytes 1, 2, 3
+  hash: jest.fn(async () => 'beef'),
+  stat: jest.fn(async () => ({ size: 9 })),
+  copyFile: jest.fn(async () => {}),
+  unlink: jest.fn(async () => {}),
+}));
+
+const fs = RNFS as jest.Mocked<typeof RNFS>;
+const picked = (uri: string, size = 3) => ({
+  name: 'a b.bin',
+  mime: 'application/octet-stream',
+  size,
+  uri,
+});
+
+beforeEach(() => jest.clearAllMocks());
+
+test('hashes natively and reads only the asked range, by decoded path', async () => {
+  const f = await sendable(picked('file:///tmp/a%20b.bin'));
+  expect(f).toMatchObject({ name: 'a b.bin', size: 3, sha256: 'beef' });
+  expect(fs.hash).toHaveBeenCalledWith('/tmp/a b.bin', 'sha256');
+  const data = 'read' in f ? await f.read(1024, 1027) : undefined;
+  expect(fs.read).toHaveBeenCalledWith('/tmp/a b.bin', 3, 1024, 'base64');
+  expect([...new Uint8Array(data!)]).toEqual([1, 2, 3]);
+});
+
+test('asks the file for its size when the picker gave none', async () => {
+  expect(await sendable(picked('file:///tmp/x', 0))).toMatchObject({ size: 9 });
+});
+
+test("hashes an Android content:// file through a cache copy", async () => {
+  const uri = 'content://docs/1';
+  await sendable(picked(uri));
+  const copy = fs.copyFile.mock.calls[0][1];
+  expect(fs.copyFile).toHaveBeenCalledWith(uri, copy);
+  expect(fs.hash).toHaveBeenCalledWith(copy, 'sha256');
+  expect(fs.unlink).toHaveBeenCalledWith(copy);
+});
