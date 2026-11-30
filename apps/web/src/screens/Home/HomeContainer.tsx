@@ -42,6 +42,7 @@ function Room() {
   const { transfers, send, accept, decline, cancel, resume, dismiss } =
     useTransfers(link, createPeer, {
       iceServers: environment.ICE_SERVERS,
+      useTurn: true,
       onFile: download,
       // Each finished transfer goes to local history, then to the cloud
       // (users/{uid}/transfers/{offerId}) when there is a session.

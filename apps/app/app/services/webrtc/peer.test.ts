@@ -1,4 +1,5 @@
 import { LOW_WATER } from '@webdrop/client';
+import { Platform } from 'react-native';
 import { createPeer } from './peer';
 
 // jest has no native WebRTC: a fake with just what peer.ts touches.
@@ -21,6 +22,10 @@ class MockPC {
   static last: MockPC;
   channel = new MockChannel();
   connectionState = 'new';
+  signalingState = 'stable';
+  setConfiguration = jest.fn();
+  setRemoteDescription = jest.fn(async () => {});
+  getStats = jest.fn(async () => new Map<string, object>());
   ondatachannel?: (e: { channel: MockChannel }) => void;
   onicecandidate?: (e: { candidate: object | null }) => void;
   constructor(public config: object) {
@@ -32,12 +37,17 @@ class MockPC {
   async createOffer() {
     return { type: 'offer', sdp: 'v=0' };
   }
+  async createAnswer() {
+    return { type: 'answer', sdp: 'v=0' };
+  }
   async setLocalDescription() {}
 }
 
 jest.mock('react-native-webrtc', () => ({
   RTCPeerConnection: jest.fn((config: object) => new MockPC(config)),
 }));
+
+afterEach(() => jest.restoreAllMocks());
 
 test('offerer opens an arraybuffer channel; data, ICE and send are wired', async () => {
   const onData = jest.fn();
@@ -48,7 +58,10 @@ test('offerer opens an arraybuffer channel; data, ICE and send are wired', async
     handlers: { onData, onIceCandidate },
   });
   const pc = MockPC.last;
-  expect(pc.config).toEqual({ iceServers: [{ urls: 'stun:x' }] });
+  expect(pc.config).toEqual({
+    iceServers: [{ urls: 'stun:x' }],
+    iceTransportPolicy: 'all',
+  });
 
   expect(await peer.createOffer()).toEqual({ type: 'offer', sdp: 'v=0' });
   expect(pc.channel.binaryType).toBe('arraybuffer');
@@ -68,6 +81,68 @@ test('offerer opens an arraybuffer channel; data, ICE and send are wired', async
   });
   expect(onIceCandidate).toHaveBeenCalledTimes(1);
   expect(onIceCandidate.mock.calls[0][0]).toMatchObject({ candidate: 'c' });
+});
+
+test('configures temporary TURN servers before Android gathers ICE on either side', async () => {
+  const turn = { urls: ['turn:relay.test'], username: 'temporary', credential: 'token' };
+  const options = {
+    peerId: 'a',
+    iceServers: ['stun:x'],
+    getTurnIceServers: async () => [turn],
+    handlers: {},
+  };
+
+  const sender = createPeer(options);
+  const senderPc = MockPC.last;
+  const createOffer = jest.spyOn(senderPc, 'createOffer');
+  const offer = await sender.createOffer();
+  expect(senderPc.setConfiguration).toHaveBeenCalledWith({
+    iceServers: [{ urls: 'stun:x' }, turn],
+    iceTransportPolicy: 'all',
+  });
+  expect(senderPc.setConfiguration.mock.invocationCallOrder[0]).toBeLessThan(
+    createOffer.mock.invocationCallOrder[0],
+  );
+
+  const receiver = createPeer(options);
+  const receiverPc = MockPC.last;
+  await receiver.createAnswer(offer);
+  expect(receiverPc.setConfiguration).toHaveBeenCalledWith({
+    iceServers: [{ urls: 'stun:x' }, turn],
+    iceTransportPolicy: 'all',
+  });
+  expect(receiverPc.setConfiguration.mock.invocationCallOrder[0]).toBeLessThan(
+    receiverPc.setRemoteDescription.mock.invocationCallOrder[0],
+  );
+});
+
+test('keeps the original ICE configuration when credentials are unavailable', async () => {
+  const peer = createPeer({
+    peerId: 'a',
+    iceServers: ['stun:x'],
+    getTurnIceServers: async () => [],
+    handlers: {},
+  });
+  await expect(peer.createOffer()).resolves.toEqual({ type: 'offer', sdp: 'v=0' });
+  expect(MockPC.last.setConfiguration).not.toHaveBeenCalled();
+});
+
+test('reports the selected Android ICE route when the data channel opens', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  let pathReported!: (path: string) => void;
+  const path = new Promise<string>(resolve => { pathReported = resolve; });
+  createPeer({ peerId: 'a', iceServers: [], handlers: { onConnectionPath: pathReported } });
+  const pc = MockPC.last;
+  pc.getStats.mockResolvedValue(new Map<string, object>([
+    ['transport', { type: 'transport', selectedCandidatePairId: 'selected' }],
+    ['selected', { localCandidateId: 'a', remoteCandidateId: 'b' }],
+    ['a', { candidateType: 'relay' }],
+    ['b', { candidateType: 'host' }],
+  ]));
+
+  pc.ondatachannel?.({ channel: pc.channel });
+  pc.channel.onopen?.();
+  await expect(path).resolves.toBe('relay');
 });
 
 test('answerer takes the channel the offerer opened', () => {

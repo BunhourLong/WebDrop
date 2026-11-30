@@ -47,7 +47,27 @@ const envSchema = z.object({
     .trim()
     .toLowerCase()
     .default(''),
-});
+  /**
+   * TURN fallback (coturn `use-auth-secret`). Comma-separated, e.g.
+   * "turn:turn.example.com:3478,turns:turn.example.com:5349". Empty = no TURN.
+   */
+  TURN_URLS: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((url) => url.trim())
+        .filter((url) => url.length > 0),
+    ),
+  /** coturn's static-auth-secret. Server-only: never sent, never logged. */
+  TURN_SECRET: z.string().default(''),
+  /** How long issued TURN credentials stay valid, in milliseconds. */
+  TURN_CREDENTIAL_TTL_MS: z.coerce.number().int().positive().default(3_600_000),
+}).refine(
+  (e) => (e.TURN_URLS.length > 0) === (e.TURN_SECRET.length > 0),
+  { message: 'set both TURN_URLS and TURN_SECRET, or neither', path: ['TURN_SECRET'] },
+);
 
 export type Env = z.infer<typeof envSchema>;
 

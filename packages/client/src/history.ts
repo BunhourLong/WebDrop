@@ -1,5 +1,6 @@
 import type { PairingFailedPayload, Platform } from '@webdrop/shared';
 import type { Direction, Outcome } from '@webdrop/shared/firestore';
+import type { ConnectionPath } from './peer';
 import { readJson, type Storage } from './storage';
 
 /** DESIGN §5 `webdrop.history`: newest first, capped at 200 (DESIGN §1). */
@@ -41,6 +42,8 @@ export type TransferEntry = {
   direction: Direction;
   outcome: Outcome;
   totalBytes: number;
+  /** Observed ICE path. Earlier history may have no route information. */
+  connectionPath?: ConnectionPath;
   /** `sha256` only when the transfer completed (checked on arrival). */
   files: {
     name: string;

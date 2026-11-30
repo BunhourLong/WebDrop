@@ -8,7 +8,7 @@ import {
   type OfferedFile,
 } from '@webdrop/client';
 import { environment } from '@environments/environment';
-import { saveReceived } from 'services/files/save';
+import { saveReceived, sha256Of } from 'services/files/save';
 import { readPicked, type PickedFile } from 'services/files/pick';
 import { cloud } from 'services/firebase';
 import { storage } from 'services/storage/storage';
@@ -37,6 +37,9 @@ export default function HomeContainer() {
   const { transfers, send, accept, decline, cancel, resume, dismiss } =
     useTransfers(link, createPeer, {
       iceServers: environment.ICE_SERVERS,
+      useTurn: Platform.OS === 'android',
+      paceReceive: true,
+      sha256: sha256Of,
       onFile: (file: OfferedFile, data: ArrayBuffer) => {
         saveReceived(file.name, data).catch(e =>
           setSendError(e instanceof Error ? e.message : 'Could not save file'),

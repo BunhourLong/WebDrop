@@ -106,6 +106,47 @@ describe('sender → receiver', () => {
     expect(frames.map(f => f?.kind)).toEqual(['chunk', 'done']);
   });
 
+  it('waits for actual receive progress when the receiver requests pacing', async () => {
+    const { channel, frames } = recorder();
+    const size = 2 * 1024 * 1024 + 1;
+    const sender = createSender(
+      channel,
+      [{ fileId: ids[0], data: bytes(size) }],
+      { onEnd: () => {} },
+    );
+    sender.receive(encodeFrame({ kind: 'paced-receive' }));
+    const sending = sender.start();
+
+    expect(frames).toHaveLength(32);
+    expect(frames.at(-1)).toMatchObject({ kind: 'chunk', index: 31 });
+    sender.receive(
+      encodeFrame({ kind: 'progress', percent: 25, speed: 1, secondsLeft: 1 }),
+    );
+    await sending;
+
+    expect(frames.at(-2)).toMatchObject({ kind: 'chunk', index: 32 });
+    expect(frames.at(-1)).toMatchObject({ kind: 'done' });
+  });
+
+  it('unblocks a paced sender without sending more data when cancelled', async () => {
+    const { channel, frames } = recorder();
+    const onEnd = vi.fn();
+    const sender = createSender(
+      channel,
+      [{ fileId: ids[0], data: new ArrayBuffer(3 * 1024 * 1024) }],
+      { onEnd },
+    );
+    sender.receive(encodeFrame({ kind: 'paced-receive' }));
+    const sending = sender.start();
+
+    sender.cancel();
+    await sending;
+
+    expect(frames).toHaveLength(33);
+    expect(frames.at(-1)).toEqual({ kind: 'cancel' });
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith('cancelled');
+  });
+
   it('stops without ending when the channel closes mid-send', async () => {
     // The controller decides: interrupted (resumable) or CHANNEL_LOST.
     const onEnd = vi.fn();
@@ -354,6 +395,30 @@ describe('receiver', () => {
     expect(frames.map(f => f?.kind)).toEqual(['progress', 'done']);
   });
 
+  it('checks the whole file with a native sha256 instead of per chunk', async () => {
+    const native = async (data: ArrayBuffer) =>
+      bytesToHex(sha256(new Uint8Array(data)));
+    for (const [hash, outcome] of [
+      [native, 'done'],
+      [async () => 'bad', 'HASH_MISMATCH'],
+    ] as const) {
+      const onFile = vi.fn();
+      const onEnd = vi.fn();
+      const { channel, frames } = recorder();
+      const r = createReceiver(channel, offerOf([CHUNK_SIZE + 5]), {
+        onFile,
+        onEnd,
+        sha256: hash,
+      });
+      chunk(ids[0], CHUNK_SIZE + 5).forEach(c => r.receive(c));
+      r.receive(doneFor(CHUNK_SIZE + 5));
+      r.receive(doneFor(CHUNK_SIZE + 5)); // a repeat while hashing
+      await vi.waitFor(() => expect(onEnd).toHaveBeenCalledExactlyOnceWith(outcome));
+      expect(onFile).toHaveBeenCalledTimes(outcome === 'done' ? 1 : 0);
+      expect(frames.at(-1)?.kind).toBe(outcome === 'done' ? 'done' : 'error');
+    }
+  });
+
   it('reports HASH_MISMATCH to both when chunks are missing', () => {
     const onFile = vi.fn();
     const onEnd = vi.fn();
@@ -385,7 +450,7 @@ describe('receiver', () => {
     expect(frames.at(-1)).toEqual({ kind: 'error', code: 'HASH_MISMATCH' });
   });
 
-  it('sends progress back at most every 250 ms', () => {
+  it('reports the tail of a burst after the 250 ms sampling interval', () => {
     vi.useFakeTimers();
     const { channel, frames } = recorder();
     const onProgress = vi.fn();
@@ -399,8 +464,10 @@ describe('receiver', () => {
     r.receive(chunks[0]); // t = 0: first sample
     vi.advanceTimersByTime(100);
     r.receive(chunks[1]); // too soon
-    vi.advanceTimersByTime(150);
-    r.receive(chunks[2]); // t = 250
+    vi.advanceTimersByTime(149);
+    r.receive(chunks[2]); // t = 249: no more data until the sender has credit
+    expect(onProgress).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
 
     const progress = frames.filter(f => f?.kind === 'progress');
     expect(progress).toHaveLength(2);

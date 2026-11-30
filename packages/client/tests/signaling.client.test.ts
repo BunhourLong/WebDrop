@@ -11,6 +11,7 @@ import {
 const { mockHandlers, mockSocket } = vi.hoisted(() => {
   const mockHandlers: Record<string, () => void> = {};
   const mockSocket = {
+    id: 'socket-a',
     on: (event: string, handler: () => void) => {
       mockHandlers[event] = handler;
     },
@@ -32,8 +33,42 @@ const join = {
 } as const;
 
 beforeEach(() => {
+  mockSocket.id = 'socket-a';
   mockSocket.emitWithAck.mockReset();
   mockSocket.emitWithAck.mockResolvedValue({ ok: true, data: null });
+});
+
+test('shares and refreshes TURN credentials per socket', async () => {
+  vi.useFakeTimers();
+  const client = createSignallingClient({ url: 'http://test' });
+  const iceServers = [{ urls: ['turn:relay.test'], username: 'temporary', credential: 'token' }];
+  mockSocket.emitWithAck.mockImplementation(async () => ({
+    ok: true,
+    data: { iceServers, expiresAt: Date.now() + 60_000 },
+  }));
+
+  const first = client.getTurnIceServers();
+  expect(client.getTurnIceServers()).toBe(first);
+  await expect(first).resolves.toEqual(iceServers);
+  await expect(client.getTurnIceServers()).resolves.toEqual(iceServers);
+  expect(mockSocket.emitWithAck).toHaveBeenCalledExactlyOnceWith('turn:credentials');
+
+  await vi.advanceTimersByTimeAsync(46_000);
+  await expect(client.getTurnIceServers()).resolves.toEqual(iceServers);
+  mockSocket.id = 'socket-b';
+  await expect(client.getTurnIceServers()).resolves.toEqual(iceServers);
+  expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(3);
+});
+
+test('continues without TURN when the signalling server cannot issue credentials', async () => {
+  const client = createSignallingClient({ url: 'http://test' });
+  mockSocket.emitWithAck.mockRejectedValueOnce(new Error('timeout'));
+  await expect(client.getTurnIceServers()).resolves.toEqual([]);
+  mockSocket.emitWithAck.mockResolvedValueOnce({
+    ok: false,
+    error: { code: 'NOT_IN_ROOM', message: 'Join a room first' },
+  });
+  await expect(client.getTurnIceServers()).resolves.toEqual([]);
 });
 
 test('unwraps ok acks and throws the code of failed ones', async () => {

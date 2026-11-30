@@ -4,6 +4,7 @@ export * from './useTrustedPeers';
 export * from './useSecondsLeft';
 export * from './device';
 export type * from './peer';
+export { getSelectedConnectionPath } from './peer';
 export * from './storage';
 export * from './trusted';
 export * from './history';

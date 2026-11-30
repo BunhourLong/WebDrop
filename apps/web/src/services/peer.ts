@@ -3,25 +3,48 @@
  * RTCPeerConnection (no dependency). The offerer opens the one ordered data
  * channel; the answerer receives it through `datachannel`.
  */
-import { LOW_WATER, type CreatePeer } from '@webdrop/client';
+import { getSelectedConnectionPath, LOW_WATER, type CreatePeer } from '@webdrop/client';
 import type { SessionDescription } from '@webdrop/shared';
+import { environment } from '../environment';
 
 const toDescription = (d: RTCSessionDescriptionInit): SessionDescription => ({
   type: d.type,
   sdp: d.sdp ?? '',
 });
 
-export const createPeer: CreatePeer = ({ peerId, iceServers, handlers }) => {
-  const pc = new RTCPeerConnection({
-    iceServers: iceServers.map(urls => ({ urls })),
-  });
+export const createPeer: CreatePeer = ({
+  peerId,
+  iceServers,
+  getTurnIceServers,
+  handlers,
+}) => {
+  const stunServers = iceServers.map(urls => ({ urls }));
+  const config: RTCConfiguration = {
+    iceServers: stunServers,
+    iceTransportPolicy: environment.FORCE_TURN_RELAY ? 'relay' : 'all',
+  };
+  const pc = new RTCPeerConnection(config);
   let channel: RTCDataChannel | undefined;
+
+  async function configureTurn() {
+    if (!getTurnIceServers) return;
+    const turn = await getTurnIceServers();
+    if (pc.signalingState === 'closed') throw new Error('Peer closed');
+    if (turn.length > 0) {
+      pc.setConfiguration({ ...config, iceServers: [...stunServers, ...turn] });
+    }
+  }
 
   const wire = (c: RTCDataChannel) => {
     channel = c;
     c.binaryType = 'arraybuffer';
     c.bufferedAmountLowThreshold = LOW_WATER;
-    c.onopen = () => handlers.onOpen?.();
+    c.onopen = () => {
+      if (handlers.onConnectionPath) {
+        void getSelectedConnectionPath(() => pc.getStats()).then(handlers.onConnectionPath);
+      }
+      handlers.onOpen?.();
+    };
     c.onclose = () => handlers.onClose?.();
     c.onmessage = e => handlers.onData?.(e.data);
   };
@@ -46,12 +69,14 @@ export const createPeer: CreatePeer = ({ peerId, iceServers, handlers }) => {
       return pc.connectionState;
     },
     async createOffer() {
+      await configureTurn();
       wire(pc.createDataChannel('webdrop'));
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       return toDescription(offer);
     },
     async createAnswer(offer) {
+      await configureTurn();
       await pc.setRemoteDescription(offer);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);

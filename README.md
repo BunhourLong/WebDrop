@@ -83,6 +83,8 @@ Run from the repo root:
 
 More Firebase scripts (rules, deploy, purge) in [firebase/README.md](firebase/README.md).
 
+For TURN staging and the 50 MB benchmark, see the [Demo #2 runbook](docs/demo-2-turn-runbook.md).
+
 Android directly: `cd apps/app/android && ./gradlew assembleDebug`
 
 ## apps/app

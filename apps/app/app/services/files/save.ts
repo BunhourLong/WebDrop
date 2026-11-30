@@ -21,6 +21,20 @@ function toBase64(data: ArrayBuffer): string {
   return btoa(binary);
 }
 
+let scratch = 0;
+
+/** SHA-256 (hex) by native code: the JS hash is too slow on Hermes. */
+export async function sha256Of(data: ArrayBuffer): Promise<string> {
+  // shortcut: writes the file once more just to hash it; hash while saving if large files get slow.
+  const path = `${RNFS.CachesDirectoryPath}/webdrop-hash-${scratch++}`;
+  await RNFS.writeFile(path, toBase64(data), 'base64');
+  try {
+    return await RNFS.hash(path, 'sha256');
+  } finally {
+    RNFS.unlink(path).catch(() => {});
+  }
+}
+
 // Saves run one at a time, so two same-named files can't pick the same free
 // name.
 let queue: Promise<unknown> = Promise.resolve();
