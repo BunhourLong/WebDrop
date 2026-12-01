@@ -33,6 +33,7 @@ type Props = {
   onPair: (peer: PeerId) => void;
   onRedeemPin: (from: PeerId, pin: Pin) => void;
   onClosePairing: (peer: PeerId) => void;
+  onRefresh: () => void;
   transfer?: TransferControls;
 };
 
@@ -46,6 +47,7 @@ export default function HomeScreen({
   onPair,
   onRedeemPin,
   onClosePairing,
+  onRefresh,
   transfer,
 }: Props) {
   // The label being typed for your own row; undefined when not editing.
@@ -138,7 +140,12 @@ export default function HomeScreen({
       <section aria-labelledby="devices" hidden={!selfId}>
         <div className="section-label section-title">
           <h2 id="devices">Devices on this network</h2>
-          <span>{peers.length}</span>
+          <div className="section-actions">
+            <span>{peers.length}</span>
+            <button type="button" className="link" onClick={onRefresh}>
+              refresh
+            </button>
+          </div>
         </div>
         {transfer &&
         peers.some(p => p.id !== selfId && trusted[p.deviceUuid]) ? (
@@ -304,7 +311,7 @@ export default function HomeScreen({
       {interrupted && transfer ? (
         <ConnectionNotice
           transfer={interrupted}
-          who={labelOf(interrupted.peer)}
+          who={interrupted.peerLabel ?? labelOf(interrupted.peer)}
           onResume={transfer.onResume}
           onCancel={transfer.onCancel}
         />

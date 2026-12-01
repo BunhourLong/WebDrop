@@ -44,6 +44,8 @@ function fakeClient() {
   const client = {
     socket: {
       id: 'a',
+      connected: true,
+      connect: vi.fn(),
       on: (event: string, handler: (payload: unknown) => void) => {
         handlers[event] = handler;
       },
@@ -100,6 +102,24 @@ test('joins with the device and lists the pushed peers', () => {
   client.socket.id = 'b';
   client.push([{ ...peer, id: 'b' }]);
   expect(result.current.selfId).toBe('b');
+});
+
+test('refresh re-joins the room and reconnects a dropped socket', async () => {
+  const client = fakeClient();
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+  expect(client.joinRoom).toHaveBeenCalledTimes(1);
+
+  await act(() => result.current.refresh());
+  expect(client.joinRoom).toHaveBeenCalledTimes(2);
+  expect(client.joinRoom).toHaveBeenLastCalledWith({
+    schemaVersion: SCHEMA_VERSION,
+    ...device,
+  });
+
+  client.socket.connected = false;
+  await act(() => result.current.refresh());
+  expect(client.socket.connect).toHaveBeenCalledOnce();
+  expect(client.joinRoom).toHaveBeenCalledTimes(3);
 });
 
 test('shows a failed join until the next push', async () => {

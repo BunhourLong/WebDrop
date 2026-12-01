@@ -89,9 +89,9 @@ export default function HomeContainer() {
       // The list already shows "interrupted"; the toast makes the drop
       // visible at once even when that row is below the fold.
       const note: ToastNote | undefined =
-        transferToast(t, labelOf(t.peer)) ??
+        transferToast(t, t.peerLabel ?? labelOf(t.peer)) ??
         (t.status === 'interrupted'
-          ? interruptedToast(labelOf(t.peer))
+          ? interruptedToast(t.peerLabel ?? labelOf(t.peer))
           : undefined);
       if (!note) continue;
       toasted.current.add(t.id);

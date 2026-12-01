@@ -62,7 +62,7 @@ export default function NotificationBell({
           {count ? (
             <ul className="list">
               {transfers.map(t => {
-                const who = labelOf(t.peer);
+                const who = t.peerLabel ?? labelOf(t.peer);
                 const what =
                   t.files.length === 1
                     ? t.files[0].name

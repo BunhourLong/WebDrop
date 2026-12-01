@@ -770,3 +770,9 @@ a.row[href]:hover .name {
 .connection-notice .meta {
   color: var(--accent);
 }
+
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}

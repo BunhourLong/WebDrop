@@ -48,7 +48,7 @@ export default function NotificationsSheet({
           </Text>
           {transfers.length ? (
             transfers.map(t => {
-              const who = labelOf(t.peer);
+              const who = t.peerLabel ?? labelOf(t.peer);
               const title = t.direction === 'out' ? `To ${who}` : `From ${who}`;
               const what =
                 t.files.length === 1

@@ -42,6 +42,7 @@ function renderHome(props: Partial<Props> = {}) {
     onPair: vi.fn(),
     onRedeemPin: vi.fn(),
     onClosePairing: vi.fn(),
+    onRefresh: vi.fn(),
   };
   render(
     <HomeScreen
@@ -68,9 +69,16 @@ test('lists every peer with its meta line and marks you', () => {
   ]);
 });
 
+test('refresh asks the room to re-list its devices', () => {
+  const { onRefresh } = renderHome();
+  fireEvent.click(screen.getByRole('button', { name: 'refresh' }));
+  expect(onRefresh).toHaveBeenCalledOnce();
+});
+
 test('only your own row can be renamed; the others can be paired', () => {
   const { onPair } = renderHome();
   expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual([
+    'refresh',
     'edit',
     'pair',
   ]);
@@ -229,6 +237,7 @@ test('a wrong PIN shakes the boxes, then it stops', () => {
     onPair: vi.fn(),
     onRedeemPin: vi.fn(),
     onClosePairing: vi.fn(),
+    onRefresh: vi.fn(),
   };
   const { rerender } = render(
     <HomeScreen {...props} pairing={{ step: 'entering', peer: 'other' }} />,

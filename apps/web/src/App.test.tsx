@@ -62,6 +62,7 @@ const room = (rename = vi.fn()) =>
     pair: vi.fn(),
     redeemPin: vi.fn(),
     closePairing: vi.fn(),
+    refresh: vi.fn(),
   });
 
 test('joins the room and wires Home to it', () => {

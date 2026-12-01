@@ -106,7 +106,9 @@ function OfferCard({
     <View style={_styles.modalActions}>
       <View style={_styles.listRow}>
         <View style={_styles.listRowBody}>
-          <Text style={_styles.textName}>From {labelOf(transfer.peer)}</Text>
+          <Text style={_styles.textName}>
+            From {transfer.peerLabel ?? labelOf(transfer.peer)}
+          </Text>
           <Text style={_styles.textMeta}>
             {transfer.files.length === 1
               ? transfer.files[0].name
@@ -174,7 +176,7 @@ export default function TransferList({
         <>
           <SectionHeader title="Transfers" count={rest.length} />
           {rest.map((t, i) => {
-            const who = labelOf(t.peer);
+            const who = t.peerLabel ?? labelOf(t.peer);
             const title = t.direction === 'out' ? `To ${who}` : `From ${who}`;
             const what =
               t.files.length === 1

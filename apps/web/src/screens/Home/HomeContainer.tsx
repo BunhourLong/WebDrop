@@ -28,8 +28,16 @@ export default function HomeContainer() {
 function Room() {
   const [device] = useState(loadThisDevice);
   const [sendError, setSendError] = useState<string>();
-  const { rename, pair, redeemPin, closePairing, markUsed, link, ...room } =
-    useRoom(environment.SIGNALLING_URL, device, storage, cloud?.roomHooks);
+  const {
+    rename,
+    pair,
+    redeemPin,
+    closePairing,
+    markUsed,
+    refresh,
+    link,
+    ...room
+  } = useRoom(environment.SIGNALLING_URL, device, storage, cloud?.roomHooks);
   const { transfers, send, accept, decline, cancel, resume, dismiss } =
     useTransfers(link, createPeer, {
       iceServers: environment.ICE_SERVERS,
@@ -65,6 +73,9 @@ function Room() {
       onPair={pair}
       onRedeemPin={redeemPin}
       onClosePairing={closePairing}
+      onRefresh={() => {
+        void refresh();
+      }}
       transfer={{
         list: transfers,
         onSend,

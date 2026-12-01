@@ -110,7 +110,7 @@ function OfferCard({
   onDecline: (id: string) => void;
 }) {
   const secondsLeft = useSecondsLeft(transfer.expiresAt ?? 0);
-  const who = labelOf(transfer.peer);
+  const who = transfer.peerLabel ?? labelOf(transfer.peer);
   return (
     <div className="offer">
       <div className="row">
@@ -254,7 +254,7 @@ export default function TransferList({
           </div>
           <ul className="list">
             {rest.map(t => {
-              const who = labelOf(t.peer);
+              const who = t.peerLabel ?? labelOf(t.peer);
               const what =
                 t.files.length === 1
                   ? t.files[0].name

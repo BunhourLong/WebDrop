@@ -73,6 +73,20 @@ test('opens a dropdown with each outcome; clear removes one', () => {
   expect(onDismiss).toHaveBeenCalledExactlyOnceWith('t2');
 });
 
+test('uses the label recorded on the transfer when the peer is gone', () => {
+  render(
+    <NotificationBell
+      transfers={[ended('t1', { peerLabel: 'Pixel 8' })]}
+      labelOf={() => 'Other device'}
+      onDismiss={vi.fn()}
+    />,
+  );
+  fireEvent.click(bell());
+  const menu = screen.getByRole('region', { name: 'Notifications' });
+  expect(menu.textContent).toContain('From Pixel 8');
+  expect(menu.textContent).not.toContain('Other device');
+});
+
 test('says so when there is nothing; a click outside closes it', () => {
   renderBell([]);
   fireEvent.click(bell());
