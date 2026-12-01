@@ -131,9 +131,16 @@ service cloud.firestore {
       // Each user has one document; there is nothing to list.
       allow list: if false;
       allow create: if isOwner(uid) && validUser(request.resource.data);
+      // Linking an anonymous guest adds the account's email to its users doc.
+      // It may happen once, from null to exactly the token's email; after
+      // that the email is fixed. displayName stays freely editable.
       allow update: if isOwner(uid)
         && validUser(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'email'])
+        && (request.resource.data.email == resource.data.email
+          || (resource.data.email == null
+            && request.resource.data.email == request.auth.token.get('email', null)
+            && request.resource.data.email != null));
       allow delete: if isOwner(uid);
 
       // ---------------------------------------------------------- devices

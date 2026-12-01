@@ -40,7 +40,13 @@ const entry = (over: Partial<TransferEntry> = {}): TransferEntry => ({
 function setup({ withDevice = true } = {}) {
   const store = new FakeStore();
   const auth = new FakeAuth();
-  auth.user = { uid: 'anon-1', email: null }; // anonymous session
+  auth.user = {
+    uid: 'anon-1',
+    email: null,
+    displayName: null,
+    photoURL: null,
+    isAnonymous: true,
+  }; // anonymous session
   const storage = memoryStorage();
   const self = withDevice
     ? loadDevice(storage, {

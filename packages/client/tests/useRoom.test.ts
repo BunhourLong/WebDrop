@@ -345,7 +345,13 @@ test('a failed or declined pairing is saved locally but never uploaded', async (
   const self = loadDevice(storage, device); // this install's own UUID
   const store = new FakeStore();
   const auth = new FakeAuth();
-  auth.user = { uid: 'anon-1', email: null };
+  auth.user = {
+    uid: 'anon-1',
+    email: null,
+    displayName: null,
+    photoURL: null,
+    isAnonymous: true,
+  };
   const cloud = createCloud({
     store,
     auth,
@@ -430,7 +436,13 @@ test('forgetting a peer deletes its pair from the cloud', async () => {
   const self = loadDevice(storage, device);
   const store = new FakeStore();
   const auth = new FakeAuth();
-  auth.user = { uid: 'anon-1', email: null };
+  auth.user = {
+    uid: 'anon-1',
+    email: null,
+    displayName: null,
+    photoURL: null,
+    isAnonymous: true,
+  };
   const cloud = createCloud({
     store,
     auth,

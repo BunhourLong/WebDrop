@@ -51,7 +51,11 @@ describe('signUp / signIn', () => {
     const s = session();
     const { uid } = await s.signUp(' alice@webdrop.test ', 'password123');
     expect(s.isSignedIn()).toBe(true);
-    expect(s.currentSession()).toEqual({ uid, email: 'alice@webdrop.test' });
+    expect(s.currentSession()).toMatchObject({
+      uid,
+      email: 'alice@webdrop.test',
+      isAnonymous: false,
+    });
     expect(store.docs.has(userDoc(uid))).toBe(true);
     expect(store.docs.has(deviceDoc(uid, DEVICE_UUID))).toBe(true);
     expect(store.docs.has(pairDoc(uid, DEVICE_UUID, PEER_UUID))).toBe(true);
@@ -110,6 +114,64 @@ describe('start() without a session (anonymous, Oct 15)', () => {
     expect(store.docs.get(userDoc(uid))).toMatchObject({ email: null });
     expect(store.docs.has(deviceDoc(uid, DEVICE_UUID))).toBe(true);
     expect(store.docs.has(pairDoc(uid, DEVICE_UUID, PEER_UUID))).toBe(true);
+  });
+});
+
+describe('guest linking', () => {
+  it('signIn links the guest instead of replacing its uid', async () => {
+    const s = session();
+    await s.start();
+    const before = s.currentSession()!;
+    expect(before.isAnonymous).toBe(true);
+
+    const after = await s.signIn('alice@webdrop.test', 'password123');
+
+    expect(auth.calls).toContain('linkWithEmail');
+    expect(after.uid).toBe(before.uid);
+    expect(after.isAnonymous).toBe(false);
+    expect(store.docs.get(userDoc(after.uid))).toMatchObject({
+      email: 'alice@webdrop.test',
+    });
+    expect(store.docs.has(deviceDoc(after.uid, DEVICE_UUID))).toBe(true);
+  });
+
+  it('signUp while a guest links too', async () => {
+    const s = session();
+    await s.start();
+    const before = s.currentSession()!.uid;
+
+    const after = await s.signUp('alice@webdrop.test', 'password123');
+
+    expect(auth.calls).toContain('linkWithEmail');
+    expect(after.uid).toBe(before);
+  });
+
+  it('signIn falls back to the existing account when the email is taken', async () => {
+    auth.accounts.set('alice@webdrop.test', {
+      uid: 'existing-uid',
+      password: 'password123',
+    });
+    const s = session();
+    await s.start();
+
+    const after = await s.signIn('alice@webdrop.test', 'password123');
+
+    expect(auth.calls).toEqual(
+      expect.arrayContaining(['linkWithEmail', 'signIn']),
+    );
+    expect(after.uid).toBe('existing-uid');
+  });
+
+  it('Google sign-in links a guest and keeps its uid', async () => {
+    const s = session();
+    await s.start();
+    const before = s.currentSession()!.uid;
+
+    const after = await s.signInWithGoogle();
+
+    expect(auth.calls).toContain('linkWithGoogle');
+    expect(after.uid).toBe(before);
+    expect(after.email).toBe('google@webdrop.test');
   });
 });
 

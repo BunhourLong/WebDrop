@@ -218,6 +218,47 @@ describe('R3 users', () => {
     await assertFails(updateDoc(ref(), { email: 'other@webdrop.test' }));
   });
 
+  it('allows a guest to fill in its email once when it is linked', async () => {
+    const guest = env
+      .authenticatedContext('anon')
+      .firestore() as unknown as Firestore;
+    const linked = env
+      .authenticatedContext('anon', { email: 'anon@webdrop.test' })
+      .firestore() as unknown as Firestore;
+
+    await assertSucceeds(
+      setDoc(doc(guest, userDoc('anon')), {
+        ...userData('anon'),
+        email: null,
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(linked, userDoc('anon')), {
+        email: 'anon@webdrop.test',
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(linked, userDoc('anon')), { displayName: 'Linked' }),
+    );
+  });
+
+  it('denies changing the email again after linking', async () => {
+    const linked = env
+      .authenticatedContext('anon', { email: 'anon@webdrop.test' })
+      .firestore() as unknown as Firestore;
+    await assertSucceeds(
+      setDoc(doc(linked, userDoc('anon')), userData('anon')),
+    );
+    await assertFails(
+      updateDoc(doc(linked, userDoc('anon')), {
+        email: 'other@webdrop.test',
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(linked, userDoc('anon')), { email: null }),
+    );
+  });
+
   it('denies listing users', async () => {
     await assertFails(getDocs(query(collection(alice, 'users'), limit(1))));
   });

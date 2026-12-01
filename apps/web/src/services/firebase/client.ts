@@ -13,16 +13,22 @@ import {
 } from 'firebase/app';
 import {
   EmailAuthProvider,
+  GoogleAuthProvider,
+  OAuthProvider,
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   deleteUser,
   getAuth,
+  linkWithCredential,
+  linkWithPopup,
   reauthenticateWithCredential,
   signInAnonymously,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   type Auth,
   type User,
+  type UserCredential,
 } from 'firebase/auth';
 import {
   Timestamp,
@@ -86,7 +92,19 @@ export type WebFirebase = {
 };
 
 const toAuthUser = (u: User | null): AuthUser | null =>
-  u ? { uid: u.uid, email: u.email } : null;
+  u
+    ? {
+        uid: u.uid,
+        email: u.email,
+        displayName: u.displayName,
+        photoURL: u.photoURL,
+        isAnonymous: u.isAnonymous,
+      }
+    : null;
+
+const fromCredential = ({ user }: UserCredential) => toAuthUser(user)!;
+
+const appleProvider = () => new OAuthProvider('apple.com');
 
 export function createWebFirebase({
   config,
@@ -219,6 +237,20 @@ export function createWebFirebase({
         (await signInWithEmailAndPassword(auth, email, password)).user,
       )!;
     },
+    async linkWithEmail(email, password) {
+      const credential = EmailAuthProvider.credential(email, password);
+      return fromCredential(
+        await linkWithCredential(signedIn(), credential),
+      );
+    },
+    linkWithGoogle: () =>
+      linkWithPopup(signedIn(), new GoogleAuthProvider()).then(fromCredential),
+    linkWithApple: () =>
+      linkWithPopup(signedIn(), appleProvider()).then(fromCredential),
+    signInWithGoogle: () =>
+      signInWithPopup(auth, new GoogleAuthProvider()).then(fromCredential),
+    signInWithApple: () =>
+      signInWithPopup(auth, appleProvider()).then(fromCredential),
     signOut: () => signOut(auth),
     async reauthenticate(password) {
       const user = signedIn();

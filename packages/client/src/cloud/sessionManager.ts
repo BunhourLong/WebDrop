@@ -88,9 +88,20 @@ export interface SessionManager {
    * reaches the cloud with no account (user decision, Oct 15).
    */
   start(): Promise<void>;
+  /**
+   * A guest is linked, not replaced, so its uid and cloud data survive. An
+   * existing non-guest session creates a separate account.
+   */
   signUp(email: string, password: string): Promise<Session>;
-  /** Then ensures the users doc, upserts the device and uploads local pairs (D5). */
+  /**
+   * Then ensures the users doc, upserts the device and uploads local pairs
+   * (D5). A guest is linked to the credentials, keeping its uid.
+   */
   signIn(email: string, password: string): Promise<Session>;
+  /** Google sign-in: links a guest, or signs in to an existing account. */
+  signInWithGoogle(): Promise<Session>;
+  /** Apple sign-in: links a guest, or signs in to an existing account. */
+  signInWithApple(): Promise<Session>;
   /** The device is a guest again; local data stays. */
   signOut(): Promise<void>;
   isSignedIn(): boolean;
@@ -149,6 +160,32 @@ export function createSessionManager({
     saveToLocal(await gateway.fetchPairs(deviceUuid));
   }
 
+  /** The device is on the anonymous account every install starts with. */
+  const isGuest = () => auth.currentUser()?.isAnonymous === true;
+
+  /** Firebase says the credential is already an account: link cannot win. */
+  const LINK_IN_USE = new Set([
+    'auth/email-already-in-use',
+    'auth/credential-already-in-use',
+  ]);
+
+  /**
+   * A guest is linked when the credential is new. If it already belongs to an
+   * account, sign in to that account instead; the guest's local pairs are
+   * uploaded by the sync that follows.
+   */
+  async function linkOrSignIn(
+    link: () => Promise<AuthUser>,
+    signIn: () => Promise<AuthUser>,
+  ): Promise<AuthUser> {
+    try {
+      return await link();
+    } catch (err) {
+      if (!LINK_IN_USE.has(errorCode(err) ?? '')) throw err;
+      return signIn();
+    }
+  }
+
   async function authenticate(run: () => Promise<AuthUser>) {
     let user: AuthUser;
     try {
@@ -175,10 +212,41 @@ export function createSessionManager({
     },
 
     signUp: (email, password) =>
-      authenticate(() => auth.signUp(email.trim(), password)),
+      authenticate(() =>
+        isGuest()
+          ? auth.linkWithEmail(email.trim(), password)
+          : auth.signUp(email.trim(), password),
+      ),
 
     signIn: (email, password) =>
-      authenticate(() => auth.signIn(email.trim(), password)),
+      authenticate(() =>
+        isGuest()
+          ? linkOrSignIn(
+              () => auth.linkWithEmail(email.trim(), password),
+              () => auth.signIn(email.trim(), password),
+            )
+          : auth.signIn(email.trim(), password),
+      ),
+
+    signInWithGoogle: () =>
+      authenticate(() =>
+        isGuest()
+          ? linkOrSignIn(
+              () => auth.linkWithGoogle(),
+              () => auth.signInWithGoogle(),
+            )
+          : auth.signInWithGoogle(),
+      ),
+
+    signInWithApple: () =>
+      authenticate(() =>
+        isGuest()
+          ? linkOrSignIn(
+              () => auth.linkWithApple(),
+              () => auth.signInWithApple(),
+            )
+          : auth.signInWithApple(),
+      ),
 
     async signOut() {
       await auth.signOut();

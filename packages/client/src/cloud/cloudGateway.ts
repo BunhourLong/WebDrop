@@ -165,7 +165,15 @@ export function createCloudGateway({
       const u = user();
       if (!u) return false;
       return write('ensureUserAccount', async uid => {
-        if (await store.getFromServer(userDoc(uid))) return;
+        const existing = await store.getFromServer(userDoc(uid));
+        if (existing) {
+          // Linking an anonymous guest adds an email to the token; the users
+          // doc still says null. The rules allow that one-way change.
+          if (existing.email !== u.email) {
+            await store.set(userDoc(uid), { email: u.email }, true);
+          }
+          return;
+        }
         const account = {
           uid,
           email: u.email,

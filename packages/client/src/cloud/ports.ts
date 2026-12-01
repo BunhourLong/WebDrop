@@ -65,8 +65,18 @@ export interface FirestorePort {
   clearLocalCache(): Promise<void>;
 }
 
-/** `email` is null for an anonymous user (every device starts as one). */
-export type AuthUser = { uid: string; email: string | null };
+/**
+ * `email` is null for an anonymous user (every device starts as one).
+ * `isAnonymous` is what tells SessionManager to link the guest instead of
+ * replacing it, so its uid — and all data under it — survives sign-in.
+ */
+export type AuthUser = {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+  isAnonymous: boolean;
+};
 
 export interface AuthPort {
   /** Resolves once a persisted session has been restored (or not). */
@@ -76,6 +86,19 @@ export interface AuthPort {
   signInAnonymously(): Promise<AuthUser>;
   signUp(email: string, password: string): Promise<AuthUser>;
   signIn(email: string, password: string): Promise<AuthUser>;
+  /**
+   * Links the signed-in anonymous guest to an email/password account. The
+   * uid stays the same, so devices, pairs and history stay with it.
+   */
+  linkWithEmail(email: string, password: string): Promise<AuthUser>;
+  /** Links the anonymous guest to Google; the uid stays the same. */
+  linkWithGoogle(): Promise<AuthUser>;
+  /** Links the anonymous guest to Apple; the uid stays the same. */
+  linkWithApple(): Promise<AuthUser>;
+  /** Signs in to an existing Google account (when already not a guest). */
+  signInWithGoogle(): Promise<AuthUser>;
+  /** Signs in to an existing Apple account (when already not a guest). */
+  signInWithApple(): Promise<AuthUser>;
   signOut(): Promise<void>;
   /** Re-checks the current user's password, as deleting needs a fresh login. */
   reauthenticate(password: string): Promise<void>;
