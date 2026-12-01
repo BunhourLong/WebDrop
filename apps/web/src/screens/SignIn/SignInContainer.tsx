@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { SessionError, type AuthUser } from '@webdrop/client';
+import { environment } from '../../environment';
 import { cloud } from '../../services/firebase';
 import SignInScreen from './SignInScreen';
 
@@ -32,6 +33,7 @@ export default function SignInContainer() {
     try {
       done(await fn());
     } catch (err) {
+      console.warn('[auth] sign-in failed', err);
       setError(messageOf(err));
     } finally {
       setBusy(false);
@@ -53,6 +55,7 @@ export default function SignInContainer() {
   return (
     <SignInScreen
       configured={Boolean(cloud)}
+      googleEnabled={environment.GOOGLE_SIGN_IN}
       session={session}
       busy={busy}
       error={error}

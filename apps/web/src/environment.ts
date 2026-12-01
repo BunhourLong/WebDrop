@@ -13,4 +13,9 @@ export const environment = {
     .map(s => s.trim())
     .filter(Boolean),
   FORCE_TURN_RELAY: import.meta.env.VITE_FORCE_TURN_RELAY === 'true',
+  /**
+   * Show "Continue with Google" only when the provider is enabled in Firebase.
+   * Until then the email/password path is the demo path.
+   */
+  GOOGLE_SIGN_IN: import.meta.env.VITE_GOOGLE_SIGN_IN === 'true',
 } as const;

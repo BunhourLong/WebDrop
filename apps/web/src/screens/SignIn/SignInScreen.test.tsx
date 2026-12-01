@@ -20,6 +20,7 @@ const signedIn: AuthUser = {
 
 const props = () => ({
   configured: true,
+  googleEnabled: true,
   session: null as AuthUser | null,
   busy: false,
   error: undefined as string | undefined,
@@ -62,6 +63,12 @@ test('a linked account shows who is signed in', () => {
   expect(screen.getByText('alice@webdrop.test')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Back to Settings' }));
   expect(p.onBack).toHaveBeenCalledOnce();
+});
+
+test('without Google it goes straight to the email form', () => {
+  render(<SignInScreen {...props()} googleEnabled={false} />);
+  expect(screen.queryByRole('button', { name: /Google/ })).toBeNull();
+  expect(screen.getByLabelText('Email')).toBeTruthy();
 });
 
 test('without Firebase config it says so instead of offering buttons', () => {

@@ -4,6 +4,8 @@ import type { AuthUser } from '@webdrop/client';
 type Props = {
   /** False when the web build has no Firebase config. */
   configured: boolean;
+  /** True only when the Google provider is enabled in Firebase. */
+  googleEnabled: boolean;
   session: AuthUser | null;
   busy: boolean;
   error?: string;
@@ -18,6 +20,7 @@ type Props = {
  */
 export default function SignInScreen({
   configured,
+  googleEnabled,
   session,
   busy,
   error,
@@ -25,7 +28,8 @@ export default function SignInScreen({
   onEmail,
   onBack,
 }: Props) {
-  const [emailMode, setEmailMode] = useState(false);
+  // Without Google there is only one form, so show it straight away.
+  const [emailMode, setEmailMode] = useState(!googleEnabled);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -68,28 +72,30 @@ export default function SignInScreen({
           </p>
         ) : (
           <>
-            <div className="auth-actions">
-              <button
-                type="button"
-                className="auth-button primary"
-                onClick={onGoogle}
-                disabled={busy}
-              >
-                {busy ? 'Signing in…' : 'Continue with Google'}
-              </button>
-              {!emailMode ? (
+            {googleEnabled ? (
+              <div className="auth-actions">
                 <button
                   type="button"
-                  className="auth-button"
-                  onClick={() => setEmailMode(true)}
+                  className="auth-button primary"
+                  onClick={onGoogle}
                   disabled={busy}
                 >
-                  Continue with email
+                  {busy ? 'Signing in…' : 'Continue with Google'}
                 </button>
-              ) : null}
-            </div>
+                {!emailMode ? (
+                  <button
+                    type="button"
+                    className="auth-button"
+                    onClick={() => setEmailMode(true)}
+                    disabled={busy}
+                  >
+                    Continue with email
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
 
-            {emailMode ? (
+            {emailMode || !googleEnabled ? (
               <form className="auth-form" onSubmit={submit}>
                 <label className="meta" htmlFor="signin-email">
                   Email
@@ -125,14 +131,16 @@ export default function SignInScreen({
                 >
                   {busy ? 'Signing in…' : 'Sign in or create account'}
                 </button>
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => setEmailMode(false)}
-                  disabled={busy}
-                >
-                  use Google instead
-                </button>
+                {googleEnabled ? (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => setEmailMode(false)}
+                    disabled={busy}
+                  >
+                    use Google instead
+                  </button>
+                ) : null}
               </form>
             ) : null}
           </>
