@@ -26,8 +26,11 @@ export default function SettingsContainer() {
 
   const signOut = async () => {
     await cloud?.session.signOut();
+    // A guest is an anonymous account, not "no session": signing in again
+    // links the provider to this device instead of replacing it.
+    await cloud?.session.start().catch(() => {});
     queryClient.clear();
-    setSession(null);
+    setSession(cloud?.session.currentSession() ?? null);
   };
 
   return (

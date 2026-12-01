@@ -28,8 +28,6 @@ export default function SignInScreen({
   onEmail,
   onBack,
 }: Props) {
-  // Without Google there is only one form, so show it straight away.
-  const [emailMode, setEmailMode] = useState(!googleEnabled);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -73,76 +71,57 @@ export default function SignInScreen({
         ) : (
           <>
             {googleEnabled ? (
-              <div className="auth-actions">
-                <button
-                  type="button"
-                  className="auth-button primary"
-                  onClick={onGoogle}
-                  disabled={busy}
-                >
-                  {busy ? 'Signing in…' : 'Continue with Google'}
-                </button>
-                {!emailMode ? (
+              <>
+                <div className="auth-actions">
                   <button
                     type="button"
-                    className="auth-button"
-                    onClick={() => setEmailMode(true)}
+                    className="auth-button primary"
+                    onClick={onGoogle}
                     disabled={busy}
                   >
-                    Continue with email
+                    {busy ? 'Signing in…' : 'Continue with Google'}
                   </button>
-                ) : null}
-              </div>
+                </div>
+                <p className="meta auth-or">or sign in with email</p>
+              </>
             ) : null}
 
-            {emailMode || !googleEnabled ? (
-              <form className="auth-form" onSubmit={submit}>
-                <label className="meta" htmlFor="signin-email">
-                  Email
-                </label>
-                <input
-                  id="signin-email"
-                  className="input"
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  disabled={busy}
-                  required
-                />
-                <label className="meta" htmlFor="signin-password">
-                  Password
-                </label>
-                <input
-                  id="signin-password"
-                  className="input"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  disabled={busy}
-                  required
-                  minLength={6}
-                />
-                <button
-                  type="submit"
-                  className="auth-button primary"
-                  disabled={busy}
-                >
-                  {busy ? 'Signing in…' : 'Sign in or create account'}
-                </button>
-                {googleEnabled ? (
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => setEmailMode(false)}
-                    disabled={busy}
-                  >
-                    use Google instead
-                  </button>
-                ) : null}
-              </form>
-            ) : null}
+            <form className="auth-form" onSubmit={submit}>
+              <label className="meta" htmlFor="signin-email">
+                Email
+              </label>
+              <input
+                id="signin-email"
+                className="input"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                disabled={busy}
+                required
+              />
+              <label className="meta" htmlFor="signin-password">
+                Password
+              </label>
+              <input
+                id="signin-password"
+                className="input"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                disabled={busy}
+                required
+                minLength={6}
+              />
+              <button
+                type="submit"
+                className="auth-button primary"
+                disabled={busy}
+              >
+                {busy ? 'Signing in…' : 'Sign in or create account'}
+              </button>
+            </form>
           </>
         )}
 

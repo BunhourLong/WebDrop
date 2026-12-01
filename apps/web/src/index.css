@@ -743,3 +743,7 @@ a.row[href]:hover .name {
 .auth-form .link {
   justify-self: start;
 }
+
+.auth-or {
+  text-align: center;
+}

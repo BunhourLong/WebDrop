@@ -62,6 +62,42 @@ const AUTH_ERRORS: Record<string, [SessionErrorCode, string]> = {
     'too-many-requests',
     'Too many attempts. Try again later.',
   ],
+  'auth/popup-blocked': [
+    'unknown',
+    'The browser blocked the sign-in window. Allow popups for this site and try again.',
+  ],
+  'auth/popup-closed-by-user': [
+    'unknown',
+    'The sign-in window closed before it finished.',
+  ],
+  'auth/cancelled-popup-request': [
+    'unknown',
+    'Another sign-in window is already open.',
+  ],
+  'auth/unauthorized-domain': [
+    'unknown',
+    'This domain is not allowed for sign-in. Add it in Firebase Authentication settings.',
+  ],
+  'auth/operation-not-allowed': [
+    'unknown',
+    'That sign-in provider is not enabled in Firebase.',
+  ],
+  'auth/configuration-not-found': [
+    'unknown',
+    'Firebase Authentication is not configured for this project.',
+  ],
+  'auth/invalid-api-key': [
+    'unknown',
+    'The Firebase API key in apps/web/.env is not valid.',
+  ],
+  'auth/account-exists-with-different-credential': [
+    'email-in-use',
+    'An account already exists with this email using another sign-in method.',
+  ],
+  'auth/credential-already-in-use': [
+    'email-in-use',
+    'That account is already linked to another WebDrop account.',
+  ],
 };
 
 export function toSessionError(err: unknown): SessionError {

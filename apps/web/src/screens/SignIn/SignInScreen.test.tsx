@@ -36,7 +36,6 @@ test('a guest can continue with Google or email', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
   expect(p.onGoogle).toHaveBeenCalledOnce();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Continue with email' }));
   fireEvent.change(screen.getByLabelText('Email'), {
     target: { value: ' alice@webdrop.test ' },
   });
@@ -52,8 +51,10 @@ test('a guest can continue with Google or email', () => {
 
 test('busy disables the actions and says so', () => {
   render(<SignInScreen {...props()} busy />);
-  const google = screen.getByRole('button', { name: 'Signing in…' });
-  expect((google as HTMLButtonElement).disabled).toBe(true);
+  const busyButtons = screen.getAllByRole('button', { name: 'Signing in…' });
+  expect(busyButtons).toHaveLength(2);
+  for (const button of busyButtons)
+    expect((button as HTMLButtonElement).disabled).toBe(true);
 });
 
 test('a linked account shows who is signed in', () => {
