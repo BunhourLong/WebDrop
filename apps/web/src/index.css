@@ -697,3 +697,82 @@ a.row[href]:hover .name {
 .row.total .time {
   font-weight: 600;
 }
+
+/* ── sign in ───────────────────────────────────────────────────────────── */
+.auth {
+  display: grid;
+  gap: 16px;
+  margin: 8px var(--gutter) 20px;
+  padding: 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+}
+
+.auth .meta,
+.auth .error {
+  padding: 0;
+}
+
+.auth-actions,
+.auth-form {
+  display: grid;
+  gap: 12px;
+}
+
+.auth-button {
+  min-height: 48px;
+  padding: 12px 16px;
+  border: 1px solid var(--ink);
+  border-radius: 10px;
+  color: var(--ink);
+  font: 500 15px var(--serif);
+  text-align: center;
+}
+
+.auth-button.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.auth-button:disabled {
+  cursor: progress;
+  opacity: 0.55;
+}
+
+.auth-form .link {
+  justify-self: start;
+}
+
+.auth-or {
+  text-align: center;
+}
+
+/* Channel lost mid-transfer: a fixed notice, even if the row is off-screen. */
+.connection-notice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 14px 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 12px 32px #1f1b1620;
+}
+
+.connection-notice .meta {
+  color: var(--accent);
+}
+
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}

@@ -6,6 +6,7 @@ import {
   type TrustedPeers,
 } from '@webdrop/client';
 import type { Peer, PeerId, Pin } from '@webdrop/shared';
+import ConnectionNotice from '../../components/ConnectionNotice';
 import NotificationBell from '../../components/NotificationBell';
 import PairingPanel from '../../components/PairingPanel';
 import QueuedFiles from '../../components/QueuedFiles';
@@ -32,6 +33,7 @@ type Props = {
   onPair: (peer: PeerId) => void;
   onRedeemPin: (from: PeerId, pin: Pin) => void;
   onClosePairing: (peer: PeerId) => void;
+  onRefresh: () => void;
   transfer?: TransferControls;
 };
 
@@ -45,6 +47,7 @@ export default function HomeScreen({
   onPair,
   onRedeemPin,
   onClosePairing,
+  onRefresh,
   transfer,
 }: Props) {
   // The label being typed for your own row; undefined when not editing.
@@ -73,6 +76,7 @@ export default function HomeScreen({
 
   const labelOf = (id: string) =>
     peers.find(p => p.id === id)?.label ?? 'Other device';
+  const interrupted = transfer?.list.find(t => t.status === 'interrupted');
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -136,7 +140,12 @@ export default function HomeScreen({
       <section aria-labelledby="devices" hidden={!selfId}>
         <div className="section-label section-title">
           <h2 id="devices">Devices on this network</h2>
-          <span>{peers.length}</span>
+          <div className="section-actions">
+            <span>{peers.length}</span>
+            <button type="button" className="link" onClick={onRefresh}>
+              refresh
+            </button>
+          </div>
         </div>
         {transfer &&
         peers.some(p => p.id !== selfId && trusted[p.deviceUuid]) ? (
@@ -298,6 +307,14 @@ export default function HomeScreen({
         <p role="alert" className="error">
           {error}
         </p>
+      ) : null}
+      {interrupted && transfer ? (
+        <ConnectionNotice
+          transfer={interrupted}
+          who={interrupted.peerLabel ?? labelOf(interrupted.peer)}
+          onResume={transfer.onResume}
+          onCancel={transfer.onCancel}
+        />
       ) : null}
     </main>
   );

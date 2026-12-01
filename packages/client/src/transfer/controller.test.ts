@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IceCandidate, SessionDescription } from '@webdrop/shared';
 import { MAX_FILES_PER_OFFER } from '@webdrop/shared/firestore';
-import type { CreatePeer, Peer, PeerOptions } from '../peer';
+import type {
+  CreatePeer,
+  Peer,
+  PeerConnectionState,
+  PeerOptions,
+} from '../peer';
 import { type SignallingClient, TURN_TIMEOUT_MS } from '../signaling.client';
 import {
+  DISCONNECT_GRACE_MS,
   type IncomingTransfer,
   OFFER_TTL_MS,
   OPEN_TIMEOUT_MS,
@@ -67,7 +73,7 @@ function network() {
   /** What the wire does to each message on the way. */
   const wire = { tamper: (data: ArrayBuffer) => data };
   class FakePeer implements Peer {
-    state = 'new' as const;
+    state: PeerConnectionState = 'new';
     bufferedAmount = 0; // bytes sent, not yet delivered
     remote = false;
     candidates = 0;
@@ -126,6 +132,11 @@ function network() {
         if (this.closed || other.closed) return; // lost on the way
         other.handlers.onData?.(wire.tamper(data));
       });
+    }
+    /** The peer reports a connection-state change, as the real peers do. */
+    setConnection(state: PeerConnectionState) {
+      this.state = state;
+      this.handlers.onConnectionStateChange?.(state);
     }
     /** Only this end notices the channel is gone (yet). */
     closeHere() {
@@ -356,6 +367,23 @@ describe('drop (REQ-21)', () => {
     ).not.toThrow();
   });
 
+  it('a failed connection before the channel opens ends CHANNEL_LOST at once', () => {
+    const { A } = relay();
+    const net = network();
+    const onEnd = vi.fn();
+
+    sendFiles(
+      { roomId: 'r', createPeer: net.createPeer, client: A },
+      'B',
+      [file(10)],
+      { onEnd },
+    );
+    net.peers[0].setConnection('failed');
+
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith('CHANNEL_LOST');
+    expect(net.peers[0].closed).toBe(true);
+  });
+
   it('a room:peers blip while the channel is open does not end the transfer', async () => {
     const { A, B, push } = relay();
     const net = network();
@@ -490,6 +518,60 @@ describe('resume after the channel drops', () => {
       comeBack,
     };
   }
+
+  it('a failed connection interrupts both sides at once', async () => {
+    const t = dropped({ cut: net => net.peers[0].setConnection('failed') });
+    await settle();
+
+    expect(t.interrupted.sort()).toEqual(['A', 'B']);
+    expect(t.ends).toEqual([]);
+  });
+
+  it('a disconnected connection ends CHANNEL_LOST only after the grace', async () => {
+    vi.useFakeTimers();
+    const { A } = relay();
+    const net = network();
+    const onEnd = vi.fn();
+    sendFiles(
+      { roomId: 'r', createPeer: net.createPeer, client: A },
+      'B',
+      [file(10)],
+      { onEnd },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    net.peers[0].setConnection('disconnected');
+    await vi.advanceTimersByTimeAsync(DISCONNECT_GRACE_MS - 1);
+    expect(onEnd).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    vi.useRealTimers();
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith('CHANNEL_LOST');
+  });
+
+  it('a reconnect during the grace keeps the transfer alive', async () => {
+    vi.useFakeTimers();
+    const { A } = relay();
+    const net = network();
+    const onEnd = vi.fn();
+    const started = sendFiles(
+      { roomId: 'r', createPeer: net.createPeer, client: A },
+      'B',
+      [file(10)],
+      { onEnd },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    net.peers[0].setConnection('disconnected');
+    await vi.advanceTimersByTimeAsync(DISCONNECT_GRACE_MS - 1);
+    net.peers[0].setConnection('connected');
+    await vi.advanceTimersByTimeAsync(DISCONNECT_GRACE_MS);
+    expect(onEnd).not.toHaveBeenCalled();
+
+    started.cancel();
+    vi.useRealTimers();
+    expect(onEnd).toHaveBeenCalledWith('cancelled');
+  });
 
   it('both sides wait, then the sender resumes when the device is back', async () => {
     const t = dropped();

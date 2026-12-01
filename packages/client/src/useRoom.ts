@@ -261,6 +261,23 @@ export function useRoom(
     [storage],
   );
 
+  /**
+   * Re-asks the server for this room's peers (pull-to-refresh). A dropped
+   * socket is reconnected first; the server treats a repeat join as a no-op
+   * and pushes the current list.
+   */
+  const refresh = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client) return;
+    if (!client.socket.connected) client.socket.connect();
+    try {
+      await client.joinRoom({ schemaVersion: SCHEMA_VERSION, ...device });
+      setError(undefined);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [device]);
+
   /** Receiver: sends the PIN typed for `from`. Success arrives as `paired`. */
   const redeemPin = useCallback((from: PeerId, pin: Pin) => {
     clientRef.current?.redeemPin({ from, pin }).catch((e: Error) => {
@@ -304,5 +321,6 @@ export function useRoom(
     markUsed,
     redeemPin,
     closePairing,
+    refresh,
   };
 }

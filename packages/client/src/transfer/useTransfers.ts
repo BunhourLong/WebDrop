@@ -20,6 +20,8 @@ export type TransferView = {
   /** The offer id. */
   id: string;
   peer: PeerId;
+  /** The peer's label when the transfer started, so it survives a leave. */
+  peerLabel?: string;
   direction: 'out' | 'in';
   files: OfferedFile[];
   totalBytes: number;
@@ -244,6 +246,7 @@ export function useTransfers(
         {
           id: offer.offerId,
           peer: from,
+          peerLabel: sender?.label,
           direction: 'in',
           files: offer.files,
           totalBytes: offer.totalBytes,
@@ -292,6 +295,7 @@ export function useTransfers(
         {
           id: offer.offerId,
           peer: to,
+          peerLabel: optionsRef.current.peerOf?.(to)?.label,
           direction: 'out',
           files: offer.files,
           totalBytes: offer.totalBytes,

@@ -44,6 +44,8 @@ function fakeClient() {
   const client = {
     socket: {
       id: 'a',
+      connected: true,
+      connect: vi.fn(),
       on: (event: string, handler: (payload: unknown) => void) => {
         handlers[event] = handler;
       },
@@ -100,6 +102,24 @@ test('joins with the device and lists the pushed peers', () => {
   client.socket.id = 'b';
   client.push([{ ...peer, id: 'b' }]);
   expect(result.current.selfId).toBe('b');
+});
+
+test('refresh re-joins the room and reconnects a dropped socket', async () => {
+  const client = fakeClient();
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+  expect(client.joinRoom).toHaveBeenCalledTimes(1);
+
+  await act(() => result.current.refresh());
+  expect(client.joinRoom).toHaveBeenCalledTimes(2);
+  expect(client.joinRoom).toHaveBeenLastCalledWith({
+    schemaVersion: SCHEMA_VERSION,
+    ...device,
+  });
+
+  client.socket.connected = false;
+  await act(() => result.current.refresh());
+  expect(client.socket.connect).toHaveBeenCalledOnce();
+  expect(client.joinRoom).toHaveBeenCalledTimes(3);
 });
 
 test('shows a failed join until the next push', async () => {
@@ -345,7 +365,13 @@ test('a failed or declined pairing is saved locally but never uploaded', async (
   const self = loadDevice(storage, device); // this install's own UUID
   const store = new FakeStore();
   const auth = new FakeAuth();
-  auth.user = { uid: 'anon-1', email: null };
+  auth.user = {
+    uid: 'anon-1',
+    email: null,
+    displayName: null,
+    photoURL: null,
+    isAnonymous: true,
+  };
   const cloud = createCloud({
     store,
     auth,
@@ -430,7 +456,13 @@ test('forgetting a peer deletes its pair from the cloud', async () => {
   const self = loadDevice(storage, device);
   const store = new FakeStore();
   const auth = new FakeAuth();
-  auth.user = { uid: 'anon-1', email: null };
+  auth.user = {
+    uid: 'anon-1',
+    email: null,
+    displayName: null,
+    photoURL: null,
+    isAnonymous: true,
+  };
   const cloud = createCloud({
     store,
     auth,

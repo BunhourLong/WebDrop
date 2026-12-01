@@ -24,7 +24,13 @@ import { createCloudGateway } from '../../src/cloud/cloudGateway';
 import { FakeStore } from './fakes';
 import type { AuthUser } from '../../src/cloud/ports';
 
-const ALICE: AuthUser = { uid: 'alice', email: 'alice@webdrop.test' };
+const ALICE: AuthUser = {
+  uid: 'alice',
+  email: 'alice@webdrop.test',
+  displayName: null,
+  photoURL: null,
+  isAnonymous: false,
+};
 
 let store: FakeStore;
 let user: AuthUser | null;

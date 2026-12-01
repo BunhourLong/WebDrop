@@ -17,6 +17,7 @@ import {
   createUserWithEmailAndPassword,
   deleteUser,
   getAuth,
+  linkWithCredential,
   onAuthStateChanged,
   reauthenticateWithCredential,
   signInAnonymously,
@@ -71,7 +72,19 @@ export type NativeFirebaseOptions = {
 export type NativeFirebase = { store: FirestorePort; authPort: AuthPort };
 
 const toAuthUser = (u: User | null): AuthUser | null =>
-  u ? { uid: u.uid, email: u.email } : null;
+  u
+    ? {
+        uid: u.uid,
+        email: u.email,
+        displayName: u.displayName,
+        photoURL: u.photoURL,
+        isAnonymous: u.isAnonymous,
+      }
+    : null;
+
+/** Until the native Google/Apple SDKs are wired, keep the build honest. */
+const notConfigured = (provider: string) =>
+  Promise.reject(new Error(`${provider} sign-in is not configured on native`));
 
 /** Null when google-services.json wasn't bundled (no default Firebase app). */
 export function createNativeFirebase({
@@ -210,6 +223,17 @@ export function createNativeFirebase({
       const { user } = await signInWithEmailAndPassword(auth, email, password);
       return toAuthUser(user)!;
     },
+    async linkWithEmail(email, password) {
+      const { user } = await linkWithCredential(
+        signedIn(),
+        EmailAuthProvider.credential(email, password),
+      );
+      return toAuthUser(user)!;
+    },
+    linkWithGoogle: () => notConfigured('Google'),
+    linkWithApple: () => notConfigured('Apple'),
+    signInWithGoogle: () => notConfigured('Google'),
+    signInWithApple: () => notConfigured('Apple'),
     signOut: () => signOut(auth),
     async reauthenticate(password) {
       const user = signedIn();

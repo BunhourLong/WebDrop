@@ -167,6 +167,26 @@ function offerIn(trusted = true) {
   return { ...r, transfer };
 }
 
+test('a transfer keeps the peer label after the device leaves', () => {
+  const { result } = offerIn();
+  expect(result.current.transfers[0].peerLabel).toBe('Pixel');
+
+  // The sender's view too, not only an incoming offer.
+  let events!: TransferEvents;
+  vi.mocked(sendFiles).mockImplementation((_d, _to, _files, e) => {
+    events = e;
+    return { offer, cancel: vi.fn(), resume: vi.fn() };
+  });
+  act(() => {
+    result.current.send(pixel.id, [
+      { name: 'a.txt', mime: 'text/plain', data: new ArrayBuffer(3) },
+    ]);
+  });
+  const sent = result.current.transfers.find(t => t.direction === 'out');
+  expect(sent?.peerLabel).toBe('Pixel');
+  act(() => events.onEnd('done'));
+});
+
 test('an offer from a device we no longer trust is refused and it is told', () => {
   const { result, transfer } = offerIn(false);
 

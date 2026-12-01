@@ -24,6 +24,7 @@ import {
   HISTORY_PAGE_SIZE,
   transferDoc,
   transferToFirestore,
+  userDoc,
   type HistoryRecord,
 } from '@webdrop/shared/firestore';
 import { sampleRecord } from '@webdrop/shared/firestore/testData';
@@ -196,6 +197,23 @@ describe('guest', () => {
 });
 
 describe('signed in', () => {
+  it('links an anonymous guest to a new email account without changing its uid', async () => {
+    const s = setup();
+    await s.cloud.session.start();
+    const before = s.cloud.session.currentSession()!;
+    expect(before.isAnonymous).toBe(true);
+
+    email = `linked-${count++}-${Date.now()}@webdrop.test`;
+    const after = await s.cloud.session.signIn(email, PASSWORD);
+
+    expect(after.uid).toBe(before.uid);
+    expect(after.isAnonymous).toBe(false);
+    expect(
+      await s.cloud.selector.fetchOne({ listType: LIST_DATA_TYPE.USER }),
+    ).toMatchObject({ uid: before.uid, email });
+    expect(await pathsUnder(before.uid)).toContain(userDoc(before.uid));
+  });
+
   it('U4.3: a 3-file transfer is one document whose fields match the record', async () => {
     const s = setup();
     const { uid } = await signedUp(s);

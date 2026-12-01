@@ -43,7 +43,13 @@ import type { AuthUser } from '../../src/cloud/ports';
 import type { Storage } from '../../src/storage';
 import { FakeAuth, FakeStore } from './fakes';
 
-const ALICE: AuthUser = { uid: 'alice', email: 'alice@webdrop.test' };
+const ALICE: AuthUser = {
+  uid: 'alice',
+  email: 'alice@webdrop.test',
+  displayName: null,
+  photoURL: null,
+  isAnonymous: false,
+};
 const OTHER_DEVICE = '1d2c3b4a-5f6e-4d7c-8b9a-0f1e2d3c4b5a';
 
 let store: FakeStore;
@@ -297,7 +303,7 @@ describe('hooks', () => {
       isOnline: () => true,
       log: () => {},
     });
-    auth.user = { uid: 'alice', email: 'alice@webdrop.test' };
+    auth.user = { ...ALICE };
     await store.set(
       userDoc('alice'),
       userToFirestore(sampleUser(), fakeAdapter),

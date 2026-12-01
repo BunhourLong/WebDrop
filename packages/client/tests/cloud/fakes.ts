@@ -127,6 +127,18 @@ export class FakeStore implements FirestorePort {
   }
 }
 
+const account = (
+  uid: string,
+  email: string | null,
+  isAnonymous = false,
+): AuthUser => ({
+  uid,
+  email,
+  displayName: null,
+  photoURL: null,
+  isAnonymous,
+});
+
 export class FakeAuth implements AuthPort {
   user: AuthUser | null = null;
   readonly accounts = new Map<string, { uid: string; password: string }>();
@@ -138,21 +150,61 @@ export class FakeAuth implements AuthPort {
   }
   async signInAnonymously() {
     this.calls.push('signInAnonymously');
-    return (this.user = { uid: `anon-${this.accounts.size + 1}`, email: null });
+    return (this.user = account(
+      `anon-${this.accounts.size + 1}`,
+      null,
+      true,
+    ));
   }
   async signUp(email: string, password: string) {
     this.calls.push('signUp');
     if (this.accounts.has(email)) throw { code: 'auth/email-already-in-use' };
     const uid = `uid-${this.accounts.size + 1}`;
     this.accounts.set(email, { uid, password });
-    return (this.user = { uid, email });
+    return (this.user = account(uid, email));
   }
   async signIn(email: string, password: string) {
     this.calls.push('signIn');
     const a = this.accounts.get(email);
     if (!a || a.password !== password)
       throw { code: 'auth/invalid-credential' };
-    return (this.user = { uid: a.uid, email });
+    return (this.user = account(a.uid, email));
+  }
+  async linkWithEmail(email: string, password: string) {
+    this.calls.push('linkWithEmail');
+    if (!this.user?.isAnonymous) throw { code: 'auth/no-current-user' };
+    if (this.accounts.has(email)) throw { code: 'auth/email-already-in-use' };
+    const uid = this.user.uid;
+    this.accounts.set(email, { uid, password });
+    return (this.user = { ...this.user, email, isAnonymous: false });
+  }
+  async linkWithGoogle() {
+    this.calls.push('linkWithGoogle');
+    if (!this.user?.isAnonymous) throw { code: 'auth/no-current-user' };
+    return (this.user = {
+      ...this.user,
+      email: 'google@webdrop.test',
+      displayName: 'Google user',
+      isAnonymous: false,
+    });
+  }
+  async linkWithApple() {
+    this.calls.push('linkWithApple');
+    if (!this.user?.isAnonymous) throw { code: 'auth/no-current-user' };
+    return (this.user = {
+      ...this.user,
+      email: 'apple@webdrop.test',
+      displayName: 'Apple user',
+      isAnonymous: false,
+    });
+  }
+  async signInWithGoogle() {
+    this.calls.push('signInWithGoogle');
+    return (this.user = account('google-1', 'google@webdrop.test'));
+  }
+  async signInWithApple() {
+    this.calls.push('signInWithApple');
+    return (this.user = account('apple-1', 'apple@webdrop.test'));
   }
   async signOut() {
     this.calls.push('signOut');

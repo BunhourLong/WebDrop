@@ -40,7 +40,13 @@ const pair = (peerUuid: string, peerLabel: string, lastUsedAt: number) => ({
 it('start() merges cloud pairs into local storage, newest wins', async () => {
   const store = new FakeStore();
   const auth = new FakeAuth();
-  auth.user = { uid: 'alice', email: 'alice@webdrop.test' }; // restored
+  auth.user = {
+    uid: 'alice',
+    email: 'alice@webdrop.test',
+    displayName: null,
+    photoURL: null,
+    isAnonymous: false,
+  }; // restored
   const storage = memoryStorage();
   storage.set(
     DEVICE_KEY,
