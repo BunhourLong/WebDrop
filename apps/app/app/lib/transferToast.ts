@@ -52,6 +52,14 @@ export function transferToast(
   };
 }
 
+/** The drop mid-transfer: shown at once while the transfer keeps retrying. */
+export function interruptedToast(label: string): ToastNote {
+  return {
+    kind: 'error',
+    message: `Connection lost. Reconnecting to ${label}…`,
+  };
+}
+
 export type Outcome = { kind: 'success' | 'error' | 'neutral'; text: string };
 
 /**

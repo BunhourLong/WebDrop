@@ -46,6 +46,11 @@ import {
 export const OFFER_TTL_MS = 60_000;
 /** Descriptions exchanged but no channel: the other side cancelled (CO-9). */
 export const OPEN_TIMEOUT_MS = 5_000;
+/**
+ * `disconnected` is often temporary (ICE restarts), so give it a moment.
+ * `failed` is final and ends the link at once.
+ */
+export const DISCONNECT_GRACE_MS = 2_000;
 /** How long an interrupted transfer waits for the other device. */
 export const RESUME_TTL_MS = 10 * 60_000;
 
@@ -95,6 +100,7 @@ function link(
   let opened = false;
   let held: IceCandidate[] | undefined = [];
   let opening: ReturnType<typeof setTimeout> | undefined;
+  let disconnected: ReturnType<typeof setTimeout> | undefined;
   // A failed relay or a bad candidate just isn't used; if the connection
   // can't form, the channel never opens.
   const relay = (candidate: IceCandidate) =>
@@ -119,7 +125,24 @@ function link(
       onOpen() {
         opened = true;
         clearTimeout(opening);
+        clearTimeout(disconnected);
+        disconnected = undefined;
         handlers.onOpen?.();
+      },
+      onConnectionStateChange(state) {
+        if (ended) return;
+        // `failed` is final; `disconnected` can still recover, so wait.
+        if (state === 'failed' || state === 'closed') {
+          finish('CHANNEL_LOST');
+        } else if (state === 'disconnected') {
+          disconnected ??= setTimeout(
+            () => finish('CHANNEL_LOST'),
+            DISCONNECT_GRACE_MS,
+          );
+        } else if (state === 'connected') {
+          clearTimeout(disconnected);
+          disconnected = undefined;
+        }
       },
       onData: handlers.onData,
       onClose() {
@@ -141,6 +164,7 @@ function link(
     if (ended) return;
     ended = true;
     clearTimeout(opening);
+    clearTimeout(disconnected);
     busy.delete(remote);
     client.socket.off('signal:ice-candidate', onIce);
     client.socket.off('room:peers', onPeers);

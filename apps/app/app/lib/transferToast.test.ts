@@ -1,6 +1,10 @@
 import { Platform } from 'react-native';
 import type { TransferView } from '@webdrop/client';
-import { transferOutcome, transferToast } from './transferToast';
+import {
+  interruptedToast,
+  transferOutcome,
+  transferToast,
+} from './transferToast';
 
 const t = (over: Partial<TransferView>): TransferView => ({
   id: 't1',
@@ -75,6 +79,13 @@ test('no toast while running, or when someone chose to stop', () => {
   ] as const) {
     expect(transferToast(t({ status }), 'Laptop')).toBeUndefined();
   }
+});
+
+test('a dropped channel gets an immediate toast, unlike the quiet endings', () => {
+  expect(interruptedToast('Laptop')).toEqual({
+    kind: 'error',
+    message: 'Connection lost. Reconnecting to Laptop…',
+  });
 });
 
 test('the notification row: success, error with its reason, or neutral', () => {

@@ -747,3 +747,26 @@ a.row[href]:hover .name {
 .auth-or {
   text-align: center;
 }
+
+/* Channel lost mid-transfer: a fixed notice, even if the row is off-screen. */
+.connection-notice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 14px 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 12px 32px #1f1b1620;
+}
+
+.connection-notice .meta {
+  color: var(--accent);
+}

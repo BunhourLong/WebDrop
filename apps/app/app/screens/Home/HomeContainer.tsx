@@ -19,7 +19,11 @@ import { cloud } from 'services/firebase';
 import { storage } from 'services/storage/storage';
 import { createPeer } from 'services/webrtc/peer';
 import Toast from 'components/Toast';
-import { transferToast, type ToastNote } from 'lib/transferToast';
+import {
+  interruptedToast,
+  transferToast,
+  type ToastNote,
+} from 'lib/transferToast';
 import HomeScreen from './HomeScreen';
 
 const FRESH = Platform.select<Omit<Device, 'deviceUuid'>>({
@@ -82,7 +86,13 @@ export default function HomeContainer() {
   useEffect(() => {
     for (const t of transfers) {
       if (toasted.current.has(t.id)) continue;
-      const note = transferToast(t, labelOf(t.peer));
+      // The list already shows "interrupted"; the toast makes the drop
+      // visible at once even when that row is below the fold.
+      const note: ToastNote | undefined =
+        transferToast(t, labelOf(t.peer)) ??
+        (t.status === 'interrupted'
+          ? interruptedToast(labelOf(t.peer))
+          : undefined);
       if (!note) continue;
       toasted.current.add(t.id);
       setToast(note);

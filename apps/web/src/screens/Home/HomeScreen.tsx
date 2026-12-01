@@ -6,6 +6,7 @@ import {
   type TrustedPeers,
 } from '@webdrop/client';
 import type { Peer, PeerId, Pin } from '@webdrop/shared';
+import ConnectionNotice from '../../components/ConnectionNotice';
 import NotificationBell from '../../components/NotificationBell';
 import PairingPanel from '../../components/PairingPanel';
 import QueuedFiles from '../../components/QueuedFiles';
@@ -73,6 +74,7 @@ export default function HomeScreen({
 
   const labelOf = (id: string) =>
     peers.find(p => p.id === id)?.label ?? 'Other device';
+  const interrupted = transfer?.list.find(t => t.status === 'interrupted');
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -298,6 +300,14 @@ export default function HomeScreen({
         <p role="alert" className="error">
           {error}
         </p>
+      ) : null}
+      {interrupted && transfer ? (
+        <ConnectionNotice
+          transfer={interrupted}
+          who={labelOf(interrupted.peer)}
+          onResume={transfer.onResume}
+          onCancel={transfer.onCancel}
+        />
       ) : null}
     </main>
   );
