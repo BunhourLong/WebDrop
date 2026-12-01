@@ -3,6 +3,7 @@ import HistoryContainer from './screens/History/HistoryContainer';
 import HistoryDetailContainer from './screens/HistoryDetail/HistoryDetailContainer';
 import HomeContainer from './screens/Home/HomeContainer';
 import SettingsContainer from './screens/Settings/SettingsContainer';
+import SignInContainer from './screens/SignIn/SignInContainer';
 import TransferDetailContainer from './screens/TransferDetail/TransferDetailContainer';
 
 const onHashChange = (notify: () => void) => {
@@ -18,7 +19,10 @@ const onHashChange = (notify: () => void) => {
 export default function App() {
   const hash = useSyncExternalStore(onHashChange, () => window.location.hash);
   const [, page, deviceUuid, transferId] = hash.split('/');
-  const current = page === 'history' || page === 'settings' ? page : 'home';
+  const current =
+    page === 'history' || page === 'settings' || page === 'signin'
+      ? page
+      : 'home';
   const link = (name: typeof current, href: string, text: string) => (
     <a href={href} aria-current={current === name ? 'page' : undefined}>
       {text}
@@ -38,6 +42,8 @@ export default function App() {
       </div>
       {current === 'home' ? null : current === 'settings' ? (
         <SettingsContainer />
+      ) : current === 'signin' ? (
+        <SignInContainer />
       ) : deviceUuid === 'transfer' && transferId ? (
         // Keyed: another transfer is a new page, read fresh.
         <TransferDetailContainer key={transferId} id={transferId} />

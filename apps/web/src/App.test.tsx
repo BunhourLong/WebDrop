@@ -5,6 +5,7 @@ import {
   render,
   screen,
 } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   HISTORY_KEY,
@@ -34,6 +35,13 @@ vi.mock('@webdrop/client', async importOriginal => ({
 // Run as a guest whatever apps/web/.env holds; tests never reach Firebase.
 vi.mock('./services/firebase', () => ({ cloud: null }));
 
+const renderApp = () =>
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <App />
+    </QueryClientProvider>,
+  );
+
 afterEach(() => {
   cleanup();
   storage.clearAll();
@@ -59,7 +67,7 @@ const room = (rename = vi.fn()) =>
 test('joins the room and wires Home to it', () => {
   const rename = vi.fn();
   room(rename);
-  render(<App />);
+  renderApp();
 
   expect(useRoom).toHaveBeenCalledWith(
     environment.SIGNALLING_URL,
@@ -105,7 +113,7 @@ test('History lists only transfers; a device page still opens', async () => {
       { ...entry, deviceUuid: 'old', label: 'Old pairing' },
     ]),
   );
-  render(<App />);
+  renderApp();
 
   await go('#/history');
   const link = screen.getByRole('link', { name: 'History' });
@@ -124,7 +132,7 @@ test('History lists only transfers; a device page still opens', async () => {
 
 test('Home stays in the room, hidden, while another page is open', async () => {
   room();
-  render(<App />);
+  renderApp();
 
   vi.mocked(useRoom).mockClear();
   await go('#/settings');
@@ -155,7 +163,7 @@ test('Settings lists trusted devices and removes one', async () => {
       },
     }),
   );
-  render(<App />);
+  renderApp();
 
   await go('#/settings');
   const link = screen.getByRole('link', { name: 'Settings' });
@@ -202,7 +210,7 @@ test('a transfer row in History opens that transfer, with History still current'
       },
     ]),
   );
-  render(<App />);
+  renderApp();
 
   await go('#/history');
   fireEvent.click(screen.getByRole('link', { name: /To Laptop B/ }));
