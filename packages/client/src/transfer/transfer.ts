@@ -149,6 +149,8 @@ export function createSender(
   channel: Channel,
   files: ({ fileId: string } & SourceFile)[],
   events: TransferEvents,
+  /** A phone's native send buffer under-reports: bound what runs ahead of the receiver ourselves. */
+  paceSend = false,
 ): Transfer & { start(): Promise<void> } {
   const self = endpoint(channel, {
     onEnd(outcome) {
@@ -164,7 +166,7 @@ export function createSender(
   // checkpoints[f][n]: file f's hash state before chunk n·CHECKPOINT_CHUNKS.
   const checkpoints: ReturnType<typeof sha256.create>[][] = files.map(() => []);
   let run = 0;
-  let window = Infinity; // bytes ahead of the receiver; bounded if it paces
+  let window = paceSend ? PACED_WINDOW : Infinity; // bytes ahead of the receiver; bounded if it paces
   let acknowledged = 0;
   let onCredit: (() => void) | undefined;
   // The first receiver's: a later `resume` must carry it, so a socket that
