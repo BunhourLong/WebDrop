@@ -1,5 +1,5 @@
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Text, TextInput } from 'react-native';
+import { ScrollView, Text, TextInput } from 'react-native';
 import type { Peer } from '@shared/events';
 import type { TransferView } from '@webdrop/client';
 import HomeScreen from './HomeScreen';
@@ -158,6 +158,30 @@ test('finished transfers live behind the bell, not on Home', async () => {
   expect(onDismiss).toHaveBeenCalledWith('t2');
 });
 
+test('a finished transfer keeps the device name after that device leaves', async () => {
+  const transfer = {
+    list: [transferView({ peerLabel: 'Laptop' })],
+    onSend: jest.fn(),
+    onAccept: jest.fn(),
+    onDecline: jest.fn(),
+    onCancel: jest.fn(),
+    onResume: jest.fn(),
+    onDismiss: jest.fn(),
+  };
+  // The room only knows this device now; the transfer's own label must win.
+  const { tree } = await renderHome({ peers: [peers[0]], transfer });
+
+  const bell = tree.root.findAll(
+    n =>
+      n.props.accessibilityLabel === 'Notifications, 1 finished transfer' &&
+      n.props.onPress,
+  )[0];
+  await act(() => bell.props.onPress());
+
+  expect(texts(tree)).toContain('To Laptop');
+  expect(texts(tree)).not.toContain('To Other device');
+});
+
 test('an interrupted transfer stays on Home with Resume first, not in the bell', async () => {
   const transfer = {
     list: [
@@ -243,4 +267,60 @@ test('a failed connection shows the error instead of loading forever', async () 
   });
   expect(texts(tree)).not.toContain('Looking for devices on this Wi-Fi…');
   expect(texts(tree)).toContain('Could not reach the server');
+});
+
+test('pull-to-refresh asks the room once and keeps the spinner until it settles', async () => {
+  let settle!: () => void;
+  const refresh = jest.fn(
+    () => new Promise<void>(resolve => (settle = resolve)),
+  );
+  const { tree } = await renderHome({ refresh });
+  const control = () => tree.root.findByType(ScrollView).props.refreshControl;
+
+  expect(control().props.accessibilityLabel).toBe('Refresh devices');
+  expect(control().props.refreshing).toBe(false);
+
+  act(() => {
+    control().props.onRefresh();
+  });
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(control().props.refreshing).toBe(true);
+
+  // A second pull while the first is still running is ignored.
+  act(() => {
+    control().props.onRefresh();
+  });
+  expect(refresh).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    settle();
+    await Promise.resolve();
+  });
+  expect(control().props.refreshing).toBe(false);
+});
+
+test('no pull-to-refresh without a refresh handler', async () => {
+  const { tree } = await renderHome();
+  expect(tree.root.findByType(ScrollView).props.refreshControl).toBeUndefined();
+});
+
+test('a failed refresh stops the spinner', async () => {
+  let fail!: (e: Error) => void;
+  const refresh = jest.fn(
+    () => new Promise<void>((_, reject) => (fail = reject)),
+  );
+  const { tree } = await renderHome({ refresh });
+  const control = () => tree.root.findByType(ScrollView).props.refreshControl;
+
+  act(() => {
+    control().props.onRefresh();
+  });
+  expect(control().props.refreshing).toBe(true);
+
+  // The room reports the failure in its own `error`; the spinner just stops.
+  await act(async () => {
+    fail(new Error('offline'));
+    await Promise.resolve();
+  });
+  expect(control().props.refreshing).toBe(false);
 });
