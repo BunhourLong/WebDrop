@@ -49,6 +49,8 @@ export default function HomeContainer() {
       iceServers: environment.ICE_SERVERS,
       // A phone's JS takes chunks in slower than a sender can push them.
       paceReceive: true,
+      // Its native send buffer under-reports, so it must not outrun the receiver.
+      paceSend: true,
       open: (file: OfferedFile, _from: string, offerId: string) =>
         receiveTo(file.name, setSendError, saved => {
           rememberSaved(storage, offerId, file.name, saved); // for History

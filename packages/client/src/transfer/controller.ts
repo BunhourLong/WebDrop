@@ -68,6 +68,8 @@ export interface TransferDeps {
   iceServers?: string[];
   /** The device behind a socket id. Without it a lost channel can't resume. */
   peerOf?(peer: PeerId): Peer | undefined;
+  /** A phone sending: bound what runs ahead of the receiver (see createSender). */
+  paceSend?: boolean;
 }
 
 export type OutgoingFile = { name: string; mime: string } & SourceFile;
@@ -241,6 +243,7 @@ export function sendFiles(
       onEnd: outcome =>
         conn ? conn.finish(outcome, cancelling) : end(outcome),
     },
+    deps.paceSend,
   );
 
   function end(outcome: TransferOutcome) {

@@ -50,6 +50,8 @@ export type TransferOptions = {
   iceServers?: string[];
   /** A phone: have senders bound what they queue ahead of it. */
   paceReceive?: boolean;
+  /** A phone: bound what it sends ahead of the receiver, whatever the receiver asks. */
+  paceSend?: boolean;
   /** A transfer with `peer` finished `done`, either way. */
   onDone?(peer: PeerId): void;
   /**
@@ -278,6 +280,7 @@ export function useTransfers(
             createPeer,
             iceServers: optionsRef.current.iceServers,
             peerOf: id => optionsRef.current.peerOf?.(id),
+            paceSend: optionsRef.current.paceSend,
           },
           to,
           files,
