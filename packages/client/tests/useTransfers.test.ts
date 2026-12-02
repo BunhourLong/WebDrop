@@ -121,6 +121,45 @@ test('a completed send is logged with its file hashes, then reported', () => {
   expect(hooks.onHistory).toHaveBeenCalledExactlyOnceWith(entry);
 });
 
+test("a sent file's temp copy is dropped when the transfer ends", () => {
+  let events!: TransferEvents;
+  vi.mocked(sendFiles).mockImplementation((_d, _to, _files, e) => {
+    events = e;
+    return { offer, cancel: vi.fn(), resume: vi.fn() };
+  });
+  const cleanup = vi.fn();
+  const { result } = render();
+  act(() => {
+    result.current.send(pixel.id, [
+      { name: 'a.txt', mime: 'text/plain', data: new ArrayBuffer(3), cleanup },
+    ]);
+  });
+  expect(cleanup).not.toHaveBeenCalled();
+  act(() => events.onEnd('cancelled'));
+  expect(cleanup).toHaveBeenCalledOnce();
+});
+
+test('a send that cannot start drops the temp copy too', () => {
+  vi.mocked(sendFiles).mockImplementation(() => {
+    throw new Error('transfer: already transferring with that device');
+  });
+  const cleanup = vi.fn();
+  const { result } = render();
+  act(() => {
+    expect(
+      result.current.send(pixel.id, [
+        {
+          name: 'a.txt',
+          mime: 'text/plain',
+          data: new ArrayBuffer(3),
+          cleanup,
+        },
+      ]),
+    ).toBe('transfer: already transferring with that device');
+  });
+  expect(cleanup).toHaveBeenCalledOnce();
+});
+
 test('a send that loses its channel waits in the list as interrupted, then resumes', () => {
   let events!: TransferEvents;
   const resume = vi.fn();

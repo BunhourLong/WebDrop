@@ -75,6 +75,12 @@ export interface TransferEvents {
 export type SourceFile = {
   /** Its SHA-256 (hex) from native code: no JS hashing while sending. */
   sha256?: string;
+  /**
+   * Drops anything `sendable` made to send this file (Android keeps one
+   * cache copy of a content:// file). Called once the transfer ends, or if
+   * it cannot start.
+   */
+  cleanup?(): void;
 } & (
   | { data: ArrayBuffer }
   | { size: number; read(start: number, end: number): Promise<ArrayBuffer> }

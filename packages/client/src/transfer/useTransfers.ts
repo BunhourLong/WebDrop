@@ -267,7 +267,11 @@ export function useTransfers(
       // Events only fire after sendFiles returns, so `id` is set by then.
       let id = '';
       let started: ReturnType<typeof sendFiles>;
+      // A file may have made a temp copy to send (Android content://); drop
+      // it when this transfer ends, or if it cannot start at all.
+      const dropCopies = () => files.forEach(f => f.cleanup?.());
       try {
+        const base = events(() => id, to, 'sending');
         started = sendFiles(
           {
             ...link,
@@ -277,9 +281,16 @@ export function useTransfers(
           },
           to,
           files,
-          events(() => id, to, 'sending'),
+          {
+            ...base,
+            onEnd(outcome) {
+              base.onEnd(outcome);
+              dropCopies();
+            },
+          },
         );
       } catch (e) {
+        dropCopies();
         return (e as Error).message;
       }
       const { offer, cancel, resume } = started;
