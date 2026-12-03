@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@react-native-vector-icons/ionicons/static';
 import {
@@ -42,6 +42,8 @@ type Props = {
   onPair: (peer: PeerId) => void;
   onRedeemPin: (from: PeerId, pin: Pin) => void;
   onClosePairing: (peer: PeerId) => void;
+  /** Re-asks the room for its peers; enables pull-to-refresh. */
+  refresh?: () => void | Promise<void>;
   transfer?: TransferControls;
 };
 
@@ -55,10 +57,28 @@ export default function HomeScreen({
   onPair,
   onRedeemPin,
   onClosePairing,
+  refresh,
   transfer,
 }: Props) {
   // The label being typed for your own row; undefined when not editing.
   const [draft, setDraft] = useState<string>();
+  const [refreshing, setRefreshing] = useState(false);
+  const pulling = useRef(false);
+
+  // One pull at a time; the spinner stays up until `refresh` settles.
+  const onRefresh = useCallback(async () => {
+    if (!refresh || pulling.current) return;
+    pulling.current = true;
+    setRefreshing(true);
+    try {
+      await refresh();
+    } catch {
+      // The screen shows its own error; the spinner just stops.
+    } finally {
+      pulling.current = false;
+      setRefreshing(false);
+    }
+  }, [refresh]);
 
   // Files picked per peer, held until the user presses send.
   const [queued, setQueued] = useState<Record<PeerId, PickedFile[]>>({});
@@ -83,7 +103,21 @@ export default function HomeScreen({
   return (
     // Top only: the tab bar already pads the bottom inset.
     <SafeAreaView style={_styles.screen} edges={['top']}>
-      <ScrollView contentContainerStyle={_styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={_styles.scrollContent}
+        refreshControl={
+          refresh ? (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.mute}
+              colors={[colors.accent]}
+              progressBackgroundColor={colors.paper}
+              accessibilityLabel="Refresh devices"
+            />
+          ) : undefined
+        }
+      >
         <View style={_styles.header}>
           <View style={_styles.headerRow}>
             <Text style={_styles.h1} accessibilityRole="header">

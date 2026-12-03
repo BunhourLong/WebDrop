@@ -34,11 +34,24 @@ test('asks the file for its size when the picker gave none', async () => {
   expect(await sendable(picked('file:///tmp/x', 0))).toMatchObject({ size: 9 });
 });
 
-test("hashes an Android content:// file through a cache copy", async () => {
+test('copies an Android content:// file once, then hashes and reads the copy', async () => {
   const uri = 'content://docs/1';
-  await sendable(picked(uri));
+  const f = await sendable(picked(uri));
   const copy = fs.copyFile.mock.calls[0][1];
   expect(fs.copyFile).toHaveBeenCalledWith(uri, copy);
   expect(fs.hash).toHaveBeenCalledWith(copy, 'sha256');
+  expect(fs.unlink).not.toHaveBeenCalled(); // kept until the transfer ends
+
+  const data = 'read' in f ? await f.read(0, 3) : undefined;
+  expect(fs.read).toHaveBeenCalledWith(copy, 3, 0, 'base64');
+  expect([...new Uint8Array(data!)]).toEqual([1, 2, 3]);
+
+  f.cleanup?.();
   expect(fs.unlink).toHaveBeenCalledWith(copy);
+});
+
+test('drops the cache copy when the file cannot be prepared', async () => {
+  fs.hash.mockRejectedValueOnce(new Error('no hash'));
+  await expect(sendable(picked('content://docs/2'))).rejects.toThrow('no hash');
+  expect(fs.unlink).toHaveBeenCalledWith(fs.copyFile.mock.calls[0][1]);
 });

@@ -519,6 +519,20 @@ describe('streaming (large files)', () => {
     expect(sink.discard).not.toHaveBeenCalled();
   });
 
+  it.each([5, 20, 50])(
+    'streams a %i MB file whole, with a matching SHA-256',
+    async mb => {
+      const { data, sink, all, ends } = streamed(mb * 1024 * 1024, hex);
+      await vi.waitFor(() => expect(ends.receiver).toBe('done'), {
+        timeout: 30_000,
+      });
+      expect(ends.sender).toBe('done');
+      expect(hex(all())).toBe(hex(data));
+      expect(sink.save).toHaveBeenCalledOnce();
+    },
+    60_000,
+  );
+
   it('checks with the native hashes on both sides', async () => {
     const { sink, ends } = streamed(CHUNK_SIZE + 7, hex);
     await vi.waitFor(() => expect(ends.receiver).toBe('done'));

@@ -50,6 +50,8 @@ export type TransferOptions = {
   iceServers?: string[];
   /** A phone: have senders bound what they queue ahead of it. */
   paceReceive?: boolean;
+  /** A phone: bound what it sends ahead of the receiver, whatever the receiver asks. */
+  paceSend?: boolean;
   /** A transfer with `peer` finished `done`, either way. */
   onDone?(peer: PeerId): void;
   /**
@@ -267,19 +269,31 @@ export function useTransfers(
       // Events only fire after sendFiles returns, so `id` is set by then.
       let id = '';
       let started: ReturnType<typeof sendFiles>;
+      // A file may have made a temp copy to send (Android content://); drop
+      // it when this transfer ends, or if it cannot start at all.
+      const dropCopies = () => files.forEach(f => f.cleanup?.());
       try {
+        const base = events(() => id, to, 'sending');
         started = sendFiles(
           {
             ...link,
             createPeer,
             iceServers: optionsRef.current.iceServers,
             peerOf: id => optionsRef.current.peerOf?.(id),
+            paceSend: optionsRef.current.paceSend,
           },
           to,
           files,
-          events(() => id, to, 'sending'),
+          {
+            ...base,
+            onEnd(outcome) {
+              base.onEnd(outcome);
+              dropCopies();
+            },
+          },
         );
       } catch (e) {
+        dropCopies();
         return (e as Error).message;
       }
       const { offer, cancel, resume } = started;

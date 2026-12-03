@@ -1,6 +1,7 @@
 /**
- * Picking files to send. The picker (import mode) copies each choice into the
- * app's cache, so a `file://` uri can be read back when it is sent.
+ * Picking files to send. Android hands back a `content://` uri; `sendable`
+ * copies it once into the cache so it can be hashed and read by seeking,
+ * then drops that copy when the transfer ends.
  */
 import {
   errorCodes,
@@ -54,18 +55,16 @@ function toBytes(base64: string): ArrayBuffer {
 
 let scratch = 0;
 
-/** SHA-256 (hex) by native code: the JS hash runs ~1 MB/s on Hermes. */
-async function hashPicked(file: PickedFile): Promise<string> {
-  const path = pathOf(file);
-  if (!path.startsWith('content://')) return RNFS.hash(path, 'sha256');
-  // RNFS.hash opens a java.io.File, which can't take content:// URIs.
-  const copy = `${RNFS.CachesDirectoryPath}/webdrop-hash-${scratch++}`;
+/**
+ * A local copy of an Android `content://` file. Its provider stream can't
+ * seek, so every block read would reopen it and skip from byte 0; a local
+ * file can. Hashing and reading this same copy also guarantees they see the
+ * same bytes.
+ */
+async function copyOf(path: string): Promise<string> {
+  const copy = `${RNFS.CachesDirectoryPath}/webdrop-send-${scratch++}`;
   await RNFS.copyFile(path, copy);
-  try {
-    return await RNFS.hash(copy, 'sha256');
-  } finally {
-    RNFS.unlink(copy).catch(() => {});
-  }
+  return copy;
 }
 
 /**
@@ -73,13 +72,28 @@ async function hashPicked(file: PickedFile): Promise<string> {
  * at a time as it is sent, so it never has to fit in memory.
  */
 export async function sendable(file: PickedFile): Promise<OutgoingFile> {
-  const path = pathOf(file);
-  return {
-    name: file.name,
-    mime: file.mime,
-    size: file.size || Number((await RNFS.stat(path)).size),
-    read: async (start, end) =>
-      toBytes(await RNFS.read(path, end - start, start, 'base64')),
-    sha256: await hashPicked(file),
-  };
+  const picked = pathOf(file);
+  const copy = picked.startsWith('content://')
+    ? await copyOf(picked)
+    : undefined;
+  const path = copy ?? picked;
+  try {
+    return {
+      name: file.name,
+      mime: file.mime,
+      size: file.size || Number((await RNFS.stat(path)).size),
+      read: async (start, end) =>
+        toBytes(await RNFS.read(path, end - start, start, 'base64')),
+      sha256: await RNFS.hash(path, 'sha256'),
+      ...(copy && {
+        cleanup: () => {
+          RNFS.unlink(copy).catch(() => {});
+        },
+      }),
+    };
+  } catch (e) {
+    // Nothing will send it: don't leave the copy in the cache.
+    if (copy) RNFS.unlink(copy).catch(() => {});
+    throw e;
+  }
 }
