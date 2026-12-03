@@ -14,7 +14,7 @@ import {
   rememberSaved,
   showFolder,
 } from 'services/files/save';
-import { sendable, type PickedFile } from 'services/files/pick';
+import { sendableAll, type PickedFile } from 'services/files/pick';
 import { cloud } from 'services/firebase';
 import { storage } from 'services/storage/storage';
 import { createPeer } from 'services/webrtc/peer';
@@ -105,7 +105,7 @@ export default function HomeContainer() {
   const onSend = async (peer: string, files: PickedFile[]) => {
     setSendError(undefined);
     try {
-      const outgoing = await Promise.all(files.map(sendable));
+      const outgoing = await sendableAll(files);
       setSendError(send(peer, outgoing));
     } catch (e) {
       setSendError(e instanceof Error ? e.message : 'Could not read file');

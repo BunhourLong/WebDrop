@@ -62,8 +62,15 @@ let scratch = 0;
  * same bytes.
  */
 async function copyOf(path: string): Promise<string> {
+  // shortcut: Rely on OS cache eviction for webdrop-send-* files left by
+  // force-killed sessions. Add a startup sweep if they become a problem.
   const copy = `${RNFS.CachesDirectoryPath}/webdrop-send-${scratch++}`;
-  await RNFS.copyFile(path, copy);
+  try {
+    await RNFS.copyFile(path, copy);
+  } catch (err) {
+    await RNFS.unlink(copy).catch(() => {});
+    throw err;
+  }
   return copy;
 }
 
@@ -96,4 +103,17 @@ export async function sendable(file: PickedFile): Promise<OutgoingFile> {
     if (copy) RNFS.unlink(copy).catch(() => {});
     throw e;
   }
+}
+
+export async function sendableAll(
+  files: PickedFile[],
+): Promise<OutgoingFile[]> {
+  const results = await Promise.allSettled(files.map(sendable));
+  const failed = results.find(r => r.status === 'rejected');
+  const fulfilled = results.filter(r => r.status === 'fulfilled');
+  if (failed) {
+    for (const r of fulfilled) r.value.cleanup?.();
+    throw failed.reason;
+  }
+  return fulfilled.map(r => r.value);
 }

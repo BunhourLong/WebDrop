@@ -265,13 +265,16 @@ export function useTransfers(
   /** Offers `files` to `to`. Returns an error message if it can't start. */
   const send = useCallback(
     (to: PeerId, files: OutgoingFile[]): string | undefined => {
-      if (!link) return 'Not connected yet';
-      // Events only fire after sendFiles returns, so `id` is set by then.
-      let id = '';
-      let started: ReturnType<typeof sendFiles>;
       // A file may have made a temp copy to send (Android content://); drop
       // it when this transfer ends, or if it cannot start at all.
       const dropCopies = () => files.forEach(f => f.cleanup?.());
+      if (!link) {
+        dropCopies();
+        return 'Not connected yet';
+      }
+      // Events only fire after sendFiles returns, so `id` is set by then.
+      let id = '';
+      let started: ReturnType<typeof sendFiles>;
       try {
         const base = events(() => id, to, 'sending');
         started = sendFiles(

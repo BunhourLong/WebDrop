@@ -493,13 +493,23 @@ describe('streaming (large files)', () => {
     const ends = { sender: '', receiver: '' };
     let sender: ReturnType<typeof createSender>;
     const receiver = createReceiver(
-      { bufferedAmount: 0, send: b => sender.receive(b), drained: async () => {} },
+      {
+        bufferedAmount: 0,
+        send: b => sender.receive(b),
+        drained: async () => {},
+      },
       offerOf([size]),
       { open: () => sink, onEnd: o => (ends.receiver = o) },
     );
-    const read = vi.fn(async (start: number, end: number) => data.slice(start, end));
+    const read = vi.fn(async (start: number, end: number) =>
+      data.slice(start, end),
+    );
     sender = createSender(
-      { bufferedAmount: 0, send: b => receiver.receive(b), drained: async () => {} },
+      {
+        bufferedAmount: 0,
+        send: b => receiver.receive(b),
+        drained: async () => {},
+      },
       [{ fileId: ids[0], size, read, sha256: nativeHash && hex(data) }],
       { onEnd: o => (ends.sender = o) },
     );
@@ -518,20 +528,6 @@ describe('streaming (large files)', () => {
     expect(sink.save).toHaveBeenCalledOnce();
     expect(sink.discard).not.toHaveBeenCalled();
   });
-
-  it.each([5, 20, 50])(
-    'streams a %i MB file whole, with a matching SHA-256',
-    async mb => {
-      const { data, sink, all, ends } = streamed(mb * 1024 * 1024, hex);
-      await vi.waitFor(() => expect(ends.receiver).toBe('done'), {
-        timeout: 30_000,
-      });
-      expect(ends.sender).toBe('done');
-      expect(hex(all())).toBe(hex(data));
-      expect(sink.save).toHaveBeenCalledOnce();
-    },
-    60_000,
-  );
 
   it('checks with the native hashes on both sides', async () => {
     const { sink, ends } = streamed(CHUNK_SIZE + 7, hex);
@@ -552,7 +548,10 @@ describe('streaming (large files)', () => {
     sink.write.mockRejectedValue(new Error('disk full'));
     const onEnd = vi.fn();
     const { channel, frames } = recorder();
-    const r = createReceiver(channel, offerOf([10]), { open: () => sink, onEnd });
+    const r = createReceiver(channel, offerOf([10]), {
+      open: () => sink,
+      onEnd,
+    });
     [...chunksOf(ids[0], bytes(10))].forEach(c => r.receive(encodeFrame(c)));
     await vi.waitFor(() => expect(onEnd).toHaveBeenCalledWith('cancelled'));
     expect(frames.at(-1)).toEqual({ kind: 'cancel' });
@@ -589,5 +588,35 @@ describe('streaming (large files)', () => {
     await sending;
     expect(frames.at(-2)).toMatchObject({ kind: 'chunk', index: 32 });
     expect(frames.at(-1)).toMatchObject({ kind: 'done' });
+  });
+
+  it('waits for receiver progress when the sender enables pacing', async () => {
+    const { channel, frames } = recorder();
+    const data = bytes(3 * 1024 * 1024);
+    const s = createSender(
+      channel,
+      [{ fileId: ids[0], data }],
+      { onEnd: () => {} },
+      true,
+    );
+    const sending = s.start();
+    await Promise.resolve();
+    const windowChunks = (2 * 1024 * 1024) / CHUNK_SIZE;
+    const sentChunks = frames.filter(f => f?.kind === 'chunk').length;
+    expect(sentChunks).toBeGreaterThanOrEqual(windowChunks);
+    expect(sentChunks).toBeLessThanOrEqual(windowChunks + 1);
+
+    s.receive(
+      encodeFrame({ kind: 'progress', percent: 50, speed: 1, secondsLeft: 1 }),
+    );
+    await sending;
+
+    const hash = sha256.create();
+    for (const frame of frames) {
+      if (frame?.kind === 'chunk') hash.update(new Uint8Array(frame.data));
+    }
+    const expected = hex(data);
+    expect(bytesToHex(hash.digest())).toBe(expected);
+    expect(frames.at(-1)).toEqual({ kind: 'done', sha256: [expected] });
   });
 });

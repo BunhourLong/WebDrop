@@ -8,6 +8,7 @@ import type {
   PeerOptions,
 } from '../peer';
 import { type SignallingClient, TURN_TIMEOUT_MS } from '../signaling.client';
+import { CHUNK_SIZE, decodeFrame } from './chunker';
 import {
   DISCONNECT_GRACE_MS,
   type IncomingTransfer,
@@ -229,6 +230,53 @@ describe('sendFiles / onIncomingTransfer', () => {
     expect(net.peers.every(p => p.closed)).toBe(true);
     expect(net.ice).toEqual({ added: 2, rejected: 0 });
     expect(listening()).toBe(1); // only B's onIncomingTransfer
+  });
+
+  it('holds back chunks when sendFiles enables pacing', async () => {
+    const { A, B } = relay();
+    const net = network();
+    const deps = { roomId: 'r', createPeer: net.createPeer };
+    const ends: string[] = [];
+    const progress: ArrayBuffer[] = [];
+    let holdProgress = true;
+    let sentBytes = 0;
+    net.wire.tamper = data => {
+      const frame = decodeFrame(data);
+      if (frame?.kind === 'chunk') sentBytes += frame.data.byteLength;
+      if (holdProgress && frame?.kind === 'progress') {
+        progress.push(data);
+        return new ArrayBuffer(0);
+      }
+      return data;
+    };
+
+    onIncomingTransfer({ ...deps, client: B }, incoming => {
+      incoming.accept({ onFile: () => {}, onEnd: o => ends.push(`B:${o}`) });
+    });
+    const sent = file(3 * 1024 * 1024);
+    const send = sendFiles(
+      { ...deps, client: A, paceSend: true },
+      'B',
+      [sent],
+      {
+        onEnd: o => ends.push(`A:${o}`),
+      },
+    );
+    try {
+      await settle();
+      const windowBytes = 2 * 1024 * 1024;
+      expect(sentBytes).toBeGreaterThanOrEqual(windowBytes);
+      expect(sentBytes).toBeLessThanOrEqual(windowBytes + CHUNK_SIZE);
+      expect(ends).toEqual([]);
+      expect(progress.length).toBeGreaterThan(0);
+
+      holdProgress = false;
+      for (const frame of progress) net.peers[0].handlers.onData?.(frame);
+      await vi.waitFor(() => expect(ends.sort()).toEqual(['A:done', 'B:done']));
+      expect(sentBytes).toBe(sent.data.byteLength);
+    } finally {
+      send.cancel();
+    }
   });
 
   it('many files go in one offer, up to MAX_FILES_PER_OFFER', () => {
