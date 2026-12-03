@@ -147,6 +147,26 @@ test('renames through the client, saves the label, shows a failure', async () =>
   expect(loadDevice(storage, device).label).toBe('Desk');
 });
 
+test('a refresh after a rename on a dropped socket re-joins with the new label', async () => {
+  const client = fakeClient();
+  loadDevice(storage, device);
+  const { result } = renderHook(() => useRoom('http://test', device, storage));
+
+  act(() => result.current.rename('New Name'));
+  await waitFor(() =>
+    expect(loadDevice(storage, device).label).toBe('New Name'),
+  );
+
+  client.socket.connected = false;
+  await act(() => result.current.refresh());
+  expect(client.socket.connect).toHaveBeenCalledOnce();
+  expect(client.joinRoom).toHaveBeenLastCalledWith({
+    schemaVersion: SCHEMA_VERSION,
+    ...device,
+    label: 'New Name',
+  });
+});
+
 test('disconnects on unmount, and a late rename is a no-op', () => {
   const client = fakeClient();
   const { result, unmount } = renderHook(() =>
