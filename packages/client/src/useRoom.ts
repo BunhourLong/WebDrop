@@ -83,6 +83,12 @@ export function useRoom(
   const prevPairingRef = useRef<Pairing>(undefined);
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
+  // The label as last renamed here: a refresh re-joins with it, not the
+  // mount-time device.label. A new device starts over from its own label.
+  const labelRef = useRef(device.label);
+  useEffect(() => {
+    labelRef.current = device.label;
+  }, [device]);
 
   // The room as last pushed, and the devices in it told we don't trust them
   // (by socket id: a device that reconnects is told again).
@@ -218,6 +224,7 @@ export function useRoom(
         ?.rename(label)
         .then(() => {
           saveDeviceLabel(storage, label);
+          labelRef.current = label;
           hooksRef.current?.onRenamed?.(label);
         })
         .catch((e: Error) => setError(e.message));
@@ -271,7 +278,11 @@ export function useRoom(
     if (!client) return;
     if (!client.socket.connected) client.socket.connect();
     try {
-      await client.joinRoom({ schemaVersion: SCHEMA_VERSION, ...device });
+      await client.joinRoom({
+        schemaVersion: SCHEMA_VERSION,
+        ...device,
+        label: labelRef.current,
+      });
       setError(undefined);
     } catch (e) {
       setError((e as Error).message);

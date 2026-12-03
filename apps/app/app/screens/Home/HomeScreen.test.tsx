@@ -324,3 +324,35 @@ test('a failed refresh stops the spinner', async () => {
   });
   expect(control().props.refreshing).toBe(false);
 });
+
+test('a pull after a refresh resolves asks the room again', async () => {
+  const refresh = jest.fn(() => Promise.resolve());
+  const { tree } = await renderHome({ refresh });
+  const control = () => tree.root.findByType(ScrollView).props.refreshControl;
+
+  await act(async () => {
+    control().props.onRefresh();
+  });
+  expect(refresh).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    control().props.onRefresh();
+  });
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+test('a pull after a refresh fails asks the room again', async () => {
+  const refresh = jest.fn(() => Promise.reject(new Error('offline')));
+  const { tree } = await renderHome({ refresh });
+  const control = () => tree.root.findByType(ScrollView).props.refreshControl;
+
+  await act(async () => {
+    control().props.onRefresh();
+  });
+  expect(refresh).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    control().props.onRefresh();
+  });
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
