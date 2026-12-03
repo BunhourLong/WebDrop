@@ -1,5 +1,5 @@
 import RNFS from 'react-native-fs';
-import { sendable } from './pick';
+import { sendable, sendableAll } from './pick';
 
 jest.mock('@react-native-documents/picker', () => ({}));
 jest.mock('react-native-fs', () => ({
@@ -54,4 +54,28 @@ test('drops the cache copy when the file cannot be prepared', async () => {
   fs.hash.mockRejectedValueOnce(new Error('no hash'));
   await expect(sendable(picked('content://docs/2'))).rejects.toThrow('no hash');
   expect(fs.unlink).toHaveBeenCalledWith(fs.copyFile.mock.calls[0][1]);
+});
+
+test('tries to remove a partial cache copy and preserves the copy error', async () => {
+  const error = new Error('ENOSPC');
+  fs.copyFile.mockRejectedValueOnce(error);
+  fs.unlink.mockRejectedValueOnce(new Error('could not unlink'));
+
+  await expect(sendable(picked('content://docs/3'))).rejects.toBe(error);
+
+  const copy = fs.copyFile.mock.calls[0][1];
+  expect(copy).toMatch(/^\/cache\/webdrop-send-\d+$/);
+  expect(fs.unlink).toHaveBeenCalledWith(copy);
+});
+
+test('drops a prepared file when another file in the batch fails', async () => {
+  const error = new Error('no hash for second file');
+  fs.hash.mockResolvedValueOnce('beef').mockRejectedValueOnce(error);
+
+  await expect(
+    sendableAll([picked('content://docs/1'), picked('content://docs/2')]),
+  ).rejects.toBe(error);
+
+  const firstCopy = fs.copyFile.mock.calls[0][1];
+  expect(fs.unlink).toHaveBeenCalledWith(firstCopy);
 });

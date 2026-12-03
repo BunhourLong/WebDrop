@@ -160,6 +160,45 @@ test('a send that cannot start drops the temp copy too', () => {
   expect(cleanup).toHaveBeenCalledOnce();
 });
 
+test('a disconnected send drops every temp copy without starting a transfer', () => {
+  const files = ['a.txt', 'b.txt'].map(name => ({
+    name,
+    mime: 'text/plain',
+    size: 3,
+    read: async () => new ArrayBuffer(3),
+    cleanup: vi.fn(),
+  }));
+  const { result } = renderHook(() =>
+    useTransfers(undefined, vi.fn(), { onFile: vi.fn(), storage, hooks }),
+  );
+
+  act(() => {
+    expect(result.current.send(pixel.id, files)).toBe('Not connected yet');
+  });
+  expect(sendFiles).not.toHaveBeenCalled();
+  for (const file of files) expect(file.cleanup).toHaveBeenCalledOnce();
+});
+
+test('passes paceSend to sendFiles when enabled', () => {
+  const sendFilesMock = vi.mocked(sendFiles);
+  sendFilesMock.mockReturnValue({ offer, cancel: vi.fn(), resume: vi.fn() });
+  const { result } = renderHook(() =>
+    useTransfers(link, vi.fn(), {
+      onFile: vi.fn(),
+      storage,
+      hooks,
+      paceSend: true,
+    }),
+  );
+
+  act(() => {
+    result.current.send(pixel.id, [
+      { name: 'a.txt', mime: 'text/plain', data: new ArrayBuffer(3) },
+    ]);
+  });
+  expect(sendFilesMock.mock.calls[0][0].paceSend).toBe(true);
+});
+
 test('a send that loses its channel waits in the list as interrupted, then resumes', () => {
   let events!: TransferEvents;
   const resume = vi.fn();
