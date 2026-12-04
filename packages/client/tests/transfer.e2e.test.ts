@@ -67,6 +67,8 @@ async function startServer(port: number) {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
+        HOST: '127.0.0.1',
+        DOTENV_CONFIG_OVERRIDE: '',
         PORT: String(port),
         NODE_ENV: 'production',
         LOG_LEVEL: 'info',
