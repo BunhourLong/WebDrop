@@ -32,6 +32,7 @@ import { MAX_FILES_PER_OFFER } from '@webdrop/shared/firestore';
 import { uuidV4 } from '../device';
 import type { ConnectionPath, CreatePeer } from '../peer';
 import { type SignallingClient, TURN_TIMEOUT_MS } from '../signaling.client';
+import { encodeFrame } from './chunker';
 import {
   createReceiver,
   createSender,
@@ -117,42 +118,58 @@ function link(
     if (!opened && !peers.some(p => p.id === remote)) finish('CHANNEL_LOST');
   };
 
-  const peer = createPeer({
-    peerId: remote,
-    iceServers,
-    getTurnIceServers: () => client.getTurnIceServers(),
-    handlers: {
-      onConnectionPath: handlers.onConnectionPath,
-      onIceCandidate: c => (held ? held.push(c) : relay(c)),
-      onOpen() {
-        opened = true;
-        clearTimeout(opening);
-        clearTimeout(disconnected);
-        disconnected = undefined;
-        handlers.onOpen?.();
-      },
-      onConnectionStateChange(state) {
-        if (ended) return;
-        // `failed` is final; `disconnected` can still recover, so wait.
-        if (state === 'failed' || state === 'closed') {
-          finish('CHANNEL_LOST');
-        } else if (state === 'disconnected') {
-          disconnected ??= setTimeout(
-            () => finish('CHANNEL_LOST'),
-            DISCONNECT_GRACE_MS,
-          );
-        } else if (state === 'connected') {
+  let peer: ReturnType<CreatePeer>;
+  try {
+    peer = createPeer({
+      peerId: remote,
+      iceServers,
+      getTurnIceServers: () => client.getTurnIceServers(),
+      handlers: {
+        // A replaced peer can still call back: only `onClose` counts then.
+        onConnectionPath: path => {
+          if (!ended) handlers.onConnectionPath?.(path);
+        },
+        onIceCandidate: c => {
+          if (ended) return;
+          if (held) held.push(c);
+          else relay(c);
+        },
+        onOpen() {
+          if (ended) return;
+          opened = true;
+          clearTimeout(opening);
           clearTimeout(disconnected);
           disconnected = undefined;
-        }
+          handlers.onOpen?.();
+        },
+        onConnectionStateChange(state) {
+          if (ended) return;
+          // `failed` is final; `disconnected` can still recover, so wait.
+          if (state === 'failed' || state === 'closed') {
+            finish('CHANNEL_LOST');
+          } else if (state === 'disconnected') {
+            disconnected ??= setTimeout(
+              () => finish('CHANNEL_LOST'),
+              DISCONNECT_GRACE_MS,
+            );
+          } else if (state === 'connected') {
+            clearTimeout(disconnected);
+            disconnected = undefined;
+          }
+        },
+        onData: d => {
+          if (!ended) handlers.onData(d);
+        },
+        onClose() {
+          peer.close();
+          finish('CHANNEL_LOST');
+        },
       },
-      onData: handlers.onData,
-      onClose() {
-        peer.close();
-        finish('CHANNEL_LOST');
-      },
-    },
-  });
+    });
+  } catch (err) {
+    busy.delete(remote); // no peer, no transfer: free the pair
+    throw err;
+  }
   client.socket.on('signal:ice-candidate', onIce);
   client.socket.on('room:peers', onPeers);
 
@@ -182,7 +199,10 @@ function link(
     releaseIce() {
       held?.forEach(relay);
       held = undefined;
-      opening = setTimeout(() => finish('CHANNEL_LOST'), OPEN_TIMEOUT_MS);
+      // The channel may open before our description is acked.
+      if (!opened && !ended) {
+        opening = setTimeout(() => finish('CHANNEL_LOST'), OPEN_TIMEOUT_MS);
+      }
     },
   };
 }
@@ -212,7 +232,8 @@ export function sendFiles(
   if (files.length > MAX_FILES_PER_OFFER) {
     throw new Error(`Send at most ${MAX_FILES_PER_OFFER} files at a time`);
   }
-  const { client, roomId } = deps;
+  const { client } = deps;
+  let roomId = deps.roomId; // the room the device was last heard in
   const withIds = files.map(f => ({ ...f, fileId: uuidV4() }));
   const offer: TransferOffer = {
     offerId: uuidV4(),
@@ -232,7 +253,11 @@ export function sendFiles(
   let ended = false;
   let hold: ReturnType<typeof setTimeout> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
-  let cancelling = false; // ours: the frame must reach the other side
+  // The attempt in flight: its room, and how far it got.
+  let connRoomId: RoomId | undefined;
+  let linkOpened = false;
+  let offerSent = false;
+  let restarting = false; // finishing an attempt to start it over elsewhere
 
   const sender = createSender(
     current(() => conn),
@@ -240,8 +265,9 @@ export function sendFiles(
     {
       onProgress: events.onProgress,
       onHashes: events.onHashes,
+      // Ours (user or engine): the cancel frame must reach the other side.
       onEnd: outcome =>
-        conn ? conn.finish(outcome, cancelling) : end(outcome),
+        conn ? conn.finish(outcome, sender.cancelling) : end(outcome),
     },
     deps.paceSend,
   );
@@ -249,6 +275,7 @@ export function sendFiles(
   function end(outcome: TransferOutcome) {
     if (ended) return;
     ended = true;
+    sender.pause(); // a read in flight can't cancel on the closed channel
     clearTimeout(hold);
     clearTimeout(retry);
     client.socket.off('room:peers', onPeers);
@@ -260,6 +287,7 @@ export function sendFiles(
   function attempt() {
     const remote = target;
     const resuming = opened;
+    const attemptRoomId = roomId;
     const onAnswer = ({ from, description }: IncomingAnswerPayload) => {
       if (from !== remote) return;
       clearTimeout(expiry);
@@ -269,26 +297,41 @@ export function sendFiles(
         .setRemoteDescription(description)
         .then(c.releaseIce, () => c.finish('CHANNEL_LOST'));
     };
-    const c = link(deps, roomId, remote, {
-      onData: d => sender.receive(d),
+    const c = link(deps, attemptRoomId, remote, {
+      onData(d) {
+        sender.receive(d);
+        if (sender.verified && hold) {
+          clearTimeout(hold);
+          hold = undefined;
+        }
+      },
       onConnectionPath: events.onConnectionPath,
       // Data starts with the receiver's `resume` (where it is, 0 at first).
       onOpen() {
+        linkOpened = true;
         opened = true;
-        clearTimeout(hold);
-        hold = undefined;
       },
       onEnd(outcome) {
         clearTimeout(expiry);
         client.socket.off('signal:answer', onAnswer);
-        if (ended) return;
-        if (outcome === 'CHANNEL_LOST' && opened && device) {
+        if (restarting) {
           conn = undefined;
+          return;
+        }
+        if (ended) return;
+        // Before the first resume pins a token, any socket claiming the
+        // device could be the one to resume it: end instead.
+        if (outcome === 'CHANNEL_LOST' && opened && sender.pinned && device) {
+          conn = undefined;
+          sender.pause(); // a read still in flight can't end it meanwhile
           interrupt();
         } else end(outcome);
       },
     });
     conn = c;
+    connRoomId = attemptRoomId;
+    linkOpened = false;
+    offerSent = false;
     // Unanswered (lost, or never decided): give the pair back. A resume
     // is answered without a person, so it gets the open timeout plus both
     // sides' TURN requests (each peer asks before its offer or answer).
@@ -299,16 +342,18 @@ export function sendFiles(
     client.socket.on('signal:answer', onAnswer);
     c.peer
       .createOffer()
-      .then(description =>
-        client.sendOffer({
-          roomId,
+      .then(description => {
+        if (conn !== c || ended) return; // restarted meanwhile
+        offerSent = true;
+        return client.sendOffer({
+          roomId: attemptRoomId,
           to: remote,
           description,
           offer: resuming
             ? { ...offer, expiresAt: Date.now() + OFFER_TTL_MS }
             : offer,
-        }),
-      )
+        });
+      })
       .catch(() => c.finish('CHANNEL_LOST'));
   }
 
@@ -322,7 +367,11 @@ export function sendFiles(
   function resume() {
     clearTimeout(retry);
     if (ended || conn || !opened) return;
-    if (deps.peerOf?.(target)?.deviceUuid !== device) {
+    // Offline: the reconnect's room:peers resumes it.
+    if (
+      client.socket.connected === false ||
+      deps.peerOf?.(target)?.deviceUuid !== device
+    ) {
       retry = setTimeout(resume, OPEN_TIMEOUT_MS);
       return;
     }
@@ -332,27 +381,56 @@ export function sendFiles(
     try {
       attempt();
     } catch {
-      retry = setTimeout(resume, OPEN_TIMEOUT_MS); // that device is busy
+      // That device is busy: a resume checks back; a first offer gives up.
+      if (opened) retry = setTimeout(resume, OPEN_TIMEOUT_MS);
+      else end('CHANNEL_LOST');
     }
   }
   // The device is back, maybe on a new socket id: resume right away.
-  const onPeers = ({ peers }: RoomState) => {
+  const onPeers = ({ roomKey, peers }: RoomState) => {
+    if (ended) return;
+    roomId = roomKey;
     const back = peers.find(p => p.deviceUuid === device);
-    if (!back || ended) return;
+    if (!back) return;
+    // Another socket claiming the device: only a pinned resume (its token
+    // checked) may go there, never the first offer.
+    if ((!opened || !sender.pinned) && back.id !== target) return;
     target = back.id; // even while the old link is up: it may be dead
+    // Still negotiating in the old room: start over in this one. A first
+    // offer already sent is left alone (a repeat would be declined).
+    if (
+      conn &&
+      !linkOpened &&
+      connRoomId !== roomId &&
+      (opened || !offerSent)
+    ) {
+      restarting = true;
+      sender.pause(); // the replaced attempt's loop can't post into the next
+      try {
+        conn.finish('CHANNEL_LOST');
+      } finally {
+        restarting = false;
+      }
+      clearTimeout(retry);
+      tryAttempt();
+      return;
+    }
     if (conn || !opened) return;
     clearTimeout(retry);
     tryAttempt();
   };
 
-  attempt();
+  // Before the first link's own listener: a new room restarts it first.
   if (device) client.socket.on('room:peers', onPeers);
+  try {
+    attempt();
+  } catch (err) {
+    client.socket.off('room:peers', onPeers);
+    throw err;
+  }
   return {
     offer,
-    cancel() {
-      cancelling = true;
-      sender.cancel();
-    },
+    cancel: () => sender.cancel(),
     resume,
   };
 }
@@ -366,12 +444,73 @@ export function onIncomingTransfer(
   // Accepted transfers by offerId: their sender's re-offer resumes them.
   const sessions = new Map<
     string,
-    (from: PeerId, description: SessionDescription) => void
+    (from: PeerId, description: SessionDescription, roomId: RoomId) => void
   >();
   // shortcut: one id per offer for the listener's life (tiny). A repeat
   // that isn't a live session (ended, never answered, or offered before a
   // reload) is the sender retrying: decline it rather than ask again.
   const seen = new Set<string>();
+  const ackTimers = new Set<ReturnType<typeof setTimeout>>();
+  let disposed = false; // unsubscribed: nothing left to answer re-offers
+
+  /**
+   * Answers `device`'s re-offer of a finished transfer with `done`, behind
+   * our token: the sender takes a `done` only from its receiver.
+   */
+  function ackDone(
+    device: string,
+    token: string,
+    fileCount: number,
+    sender: PeerId,
+    offered: SessionDescription,
+    roomId: RoomId,
+  ) {
+    if (deps.peerOf?.(sender)?.deviceUuid !== device) return;
+    let ack: ReturnType<typeof link>;
+    try {
+      ack = link(deps, roomId, sender, {
+        onData() {},
+        onOpen() {
+          try {
+            ack.peer.send(
+              encodeFrame({ kind: 'resume', file: fileCount, chunk: 0, token }),
+            );
+            ack.peer.send(encodeFrame({ kind: 'done', sha256: [] }));
+          } catch {
+            // Gone again: the sender's next re-offer tries again.
+          }
+          ack.finish('done', true);
+        },
+        onEnd() {},
+      });
+    } catch {
+      return; // busy with that device: its next re-offer tries again
+    }
+    ack.peer
+      .createAnswer(offered)
+      .then(answer =>
+        client.sendAnswer({ roomId, to: sender, description: answer }),
+      )
+      .then(ack.releaseIce, () => ack.finish('CHANNEL_LOST'));
+  }
+  /** Our `done` may have gone with the channel: ack re-offers for a while. */
+  function keepDoneAck(
+    offerId: string,
+    device: string,
+    token: string,
+    fileCount: number,
+  ) {
+    if (disposed) return;
+    sessions.set(offerId, (sender, offered, roomId) =>
+      ackDone(device, token, fileCount, sender, offered, roomId),
+    );
+    const t = setTimeout(() => {
+      ackTimers.delete(t);
+      sessions.delete(offerId);
+    }, RESUME_TTL_MS);
+    ackTimers.add(t);
+  }
+
   const listener = ({
     roomId,
     from,
@@ -379,7 +518,7 @@ export function onIncomingTransfer(
     offer,
   }: IncomingOfferPayload) => {
     if (!offer) return;
-    const { offerId } = offer;
+    const { offerId, files } = offer;
     const decline = () =>
       void client
         .sendAnswer({
@@ -389,7 +528,7 @@ export function onIncomingTransfer(
         })
         .catch(() => {});
     const resume = sessions.get(offerId);
-    if (resume) return resume(from, description);
+    if (resume) return resume(from, description, roomId);
     if (seen.has(offerId)) return decline();
     seen.add(offerId);
     if (activeWith(client).has(from)) return decline();
@@ -410,7 +549,6 @@ export function onIncomingTransfer(
         let opened = false;
         let ended = false;
         let hold: ReturnType<typeof setTimeout> | undefined;
-        let cancelling = false;
 
         const receiver = createReceiver(
           current(() => conn),
@@ -425,7 +563,7 @@ export function onIncomingTransfer(
                     outcome,
                     outcome === 'done' ||
                       outcome === 'HASH_MISMATCH' ||
-                      cancelling,
+                      receiver.cancelling,
                   )
                 : end(outcome),
           },
@@ -434,12 +572,20 @@ export function onIncomingTransfer(
           if (ended) return;
           ended = true;
           clearTimeout(hold);
-          sessions.delete(offerId);
+          receiver.stop(); // the hold's end: the engine itself never ended
+          // Anything but done: a re-offer is declined.
+          if (outcome === 'done' && device) {
+            keepDoneAck(offerId, device, receiver.token, files.length);
+          } else sessions.delete(offerId);
           conn?.finish(outcome); // the hold can end it mid-attempt
           events.onEnd(outcome);
         }
-        function attempt(remote: PeerId, offered: SessionDescription) {
-          const c = link(deps, roomId, remote, {
+        function attempt(
+          remote: PeerId,
+          offered: SessionDescription,
+          attemptRoomId: RoomId,
+        ) {
+          const c = link(deps, attemptRoomId, remote, {
             onData: d => receiver.receive(d),
             onConnectionPath: events.onConnectionPath,
             onOpen() {
@@ -460,7 +606,11 @@ export function onIncomingTransfer(
           c.peer
             .createAnswer(offered)
             .then(answer =>
-              client.sendAnswer({ roomId, to: remote, description: answer }),
+              client.sendAnswer({
+                roomId: attemptRoomId,
+                to: remote,
+                description: answer,
+              }),
             )
             .then(c.releaseIce, () => c.finish('CHANNEL_LOST'));
         }
@@ -469,28 +619,29 @@ export function onIncomingTransfer(
           hold ??= setTimeout(() => end('CHANNEL_LOST'), RESUME_TTL_MS);
         }
 
-        attempt(from, description);
-        sessions.set(offerId, (sender, offered) => {
+        attempt(from, description, roomId);
+        sessions.set(offerId, (sender, offered, nextRoomId) => {
           // Only the device that started it (the sender checks our token).
           if (!device || deps.peerOf?.(sender)?.deviceUuid !== device) return;
           // It saw the channel go before we did: ours is dead too.
           conn?.finish('CHANNEL_LOST');
           if (ended) return;
           try {
-            attempt(sender, offered);
+            attempt(sender, offered, nextRoomId);
           } catch {
             // Busy with that device: its next re-offer tries again.
           }
         });
-        return {
-          cancel() {
-            cancelling = true;
-            receiver.cancel();
-          },
-        };
+        return { cancel: () => receiver.cancel() };
       },
     });
   };
   client.socket.on('signal:offer', listener);
-  return () => void client.socket.off('signal:offer', listener);
+  return () => {
+    disposed = true;
+    client.socket.off('signal:offer', listener);
+    sessions.clear();
+    ackTimers.forEach(clearTimeout);
+    ackTimers.clear();
+  };
 }

@@ -1,6 +1,5 @@
 /**
  * Floating pill tab bar with a bubble that springs to the focused tab.
- * Ported from Khmer-eID's legacy bubble-app-tab, minus reanimated/expo-blur:
  * RN's Animated covers one translateX.
  *
  * Icons and labels come from each screen's `tabBarIcon` / `title` options.

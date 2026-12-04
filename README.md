@@ -9,7 +9,7 @@ channels, with a small socket.io service handling room/PIN pairing and SDP+ICE
 relay.
 
 An npm-workspaces monorepo with two clients: a **bare React Native CLI** app for
-Android (`apps/app`) and a plain **React + Vite** web app (`apps/web`). Logic
+Mobile (`apps/app`) and a plain **React + Vite** web app (`apps/web`). Logic
 both need (the signalling client, the room hook, the transfer and peer
 contracts) lives once in `packages/client`. `apps/app/ios` is kept so the team
 can also test on iPhone.
@@ -27,7 +27,7 @@ can also test on iPhone.
 ```
 webdrop/
 ├── apps/
-│   ├── app/          bare RN CLI client — Android (+ iOS for team testing)
+│   ├── app/          bare RN CLI client — Mobile 
 │   ├── web/          React + Vite client — browsers
 │   └── signalling/   Node + TypeScript socket.io server
 ├── firebase/         Firestore rules, indexes, emulator seed, admin scripts
@@ -47,7 +47,7 @@ clients and the server together instead of failing at runtime.
 | Node | >= 22.12 (Vite 8) |
 | JDK | 21 (also runs the Firestore emulator) |
 | Android SDK | platform 37, build-tools 37.0.0, NDK 27.1.12297006 |
-| iOS (optional) | Xcode + CocoaPods; then `cd apps/app/ios && pod install` |
+| iOS | Xcode + CocoaPods; then `cd apps/app/ios && pod install` |
 
 ## Setup
 

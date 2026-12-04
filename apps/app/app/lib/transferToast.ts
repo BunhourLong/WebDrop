@@ -60,6 +60,31 @@ export function interruptedToast(label: string): ToastNote {
   };
 }
 
+export function nextTransferToast(
+  transfers: TransferView[],
+  toasted: Map<string, TransferView['status']>,
+  labelOf: (t: TransferView) => string,
+): ToastNote | undefined {
+  let latest: ToastNote | undefined;
+  for (const t of transfers) {
+    if (toasted.get(t.id) === t.status) continue;
+    const label = labelOf(t);
+    // The list already shows "interrupted"; the toast makes the drop
+    // visible at once even when that row is below the fold.
+    const note =
+      transferToast(t, label) ??
+      (t.status === 'interrupted' ? interruptedToast(label) : undefined);
+    if (!note) {
+      if (t.status === 'sending' || t.status === 'receiving')
+        toasted.delete(t.id);
+      continue;
+    }
+    toasted.set(t.id, t.status);
+    latest = note;
+  }
+  return latest;
+}
+
 export type Outcome = { kind: 'success' | 'error' | 'neutral'; text: string };
 
 /**

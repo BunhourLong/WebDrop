@@ -12,6 +12,8 @@ const envSchema = z.object({
     .enum(['development', 'test', 'production'])
     .default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
+  /** Optional bind host (empty = all interfaces). */
+  HOST: z.string().trim().default(''),
   /** Comma-separated list, e.g. "http://localhost:8081,http://localhost:19006". */
   CORS_ORIGINS: z
     .string()

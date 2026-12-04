@@ -6,6 +6,7 @@ import {
   useTransfers,
   type Device,
   type OfferedFile,
+  type TransferView,
 } from '@webdrop/client';
 import { environment } from '@environments/environment';
 import {
@@ -19,11 +20,7 @@ import { cloud } from 'services/firebase';
 import { storage } from 'services/storage/storage';
 import { createPeer } from 'services/webrtc/peer';
 import Toast from 'components/Toast';
-import {
-  interruptedToast,
-  transferToast,
-  type ToastNote,
-} from 'lib/transferToast';
+import { nextTransferToast, type ToastNote } from 'lib/transferToast';
 import HomeScreen from './HomeScreen';
 
 const FRESH = Platform.select<Omit<Device, 'deviceUuid'>>({
@@ -84,21 +81,14 @@ export default function HomeContainer() {
   const hideToast = useCallback(() => setToast(undefined), []);
   const labelOf = (id: string) =>
     room.peers.find(p => p.id === id)?.label ?? 'the other device';
-  const toasted = useRef(new Set<string>());
+  const toasted = useRef(new Map<string, TransferView['status']>());
   useEffect(() => {
-    for (const t of transfers) {
-      if (toasted.current.has(t.id)) continue;
-      // The list already shows "interrupted"; the toast makes the drop
-      // visible at once even when that row is below the fold.
-      const note: ToastNote | undefined =
-        transferToast(t, t.peerLabel ?? labelOf(t.peer)) ??
-        (t.status === 'interrupted'
-          ? interruptedToast(t.peerLabel ?? labelOf(t.peer))
-          : undefined);
-      if (!note) continue;
-      toasted.current.add(t.id);
-      setToast(note);
-    }
+    const note = nextTransferToast(
+      transfers,
+      toasted.current,
+      t => t.peerLabel ?? labelOf(t.peer),
+    );
+    if (note) setToast(note);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transfers]);
 

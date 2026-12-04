@@ -128,6 +128,10 @@ export function useTransfers(
   const resumes = useRef(new Map<string, () => void>());
   const incoming = useRef(new Map<string, IncomingTransfer>());
   const running = useRef(new Map<string, Running>());
+  // A new room on the same client keeps the listener: its sessions resume.
+  const client = link?.client;
+  const roomIdRef = useRef(link?.roomId ?? '');
+  roomIdRef.current = link?.roomId ?? '';
 
   const begin = useCallback(
     (id: string, peer: PeerId, run: Omit<Running, 'peer' | 'startedAt'>) =>
@@ -217,9 +221,10 @@ export function useTransfers(
   );
 
   useEffect(() => {
-    if (!link) return;
+    if (!client) return;
     const deps = {
-      ...link,
+      client,
+      roomId: roomIdRef.current, // unused: each offer carries its room
       createPeer,
       iceServers: optionsRef.current.iceServers,
       peerOf: (id: PeerId) => optionsRef.current.peerOf?.(id),
@@ -235,7 +240,7 @@ export function useTransfers(
         !(sender && isTrusted(loadTrusted(storage), sender.deviceUuid))
       ) {
         transfer.decline();
-        link.client.forgetPairing({ peer: from }).catch(() => {});
+        client.forgetPairing({ peer: from }).catch(() => {});
         return;
       }
       incoming.current.set(offer.offerId, transfer);
@@ -260,7 +265,7 @@ export function useTransfers(
         ...list,
       ]);
     });
-  }, [link, createPeer, begin]);
+  }, [client, createPeer, begin]);
 
   /** Offers `files` to `to`. Returns an error message if it can't start. */
   const send = useCallback(
