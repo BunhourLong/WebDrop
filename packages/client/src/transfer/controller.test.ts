@@ -8,7 +8,7 @@ import type {
   PeerOptions,
 } from '../peer';
 import { type SignallingClient, TURN_TIMEOUT_MS } from '../signaling.client';
-import { CHUNK_SIZE, decodeFrame } from './chunker';
+import { CHUNK_SIZE, decodeFrame, encodeFrame } from './chunker';
 import type { FileSink } from './transfer';
 import {
   DISCONNECT_GRACE_MS,
@@ -995,6 +995,61 @@ describe('resume after the channel drops', () => {
     expect(t.offered).toHaveBeenCalledOnce();
   });
 
+  it('a bare done on a resumed channel, not a resume, does not end it done', async () => {
+    vi.useFakeTimers();
+    const t = dropped(); // mid-transfer: the sender hasn't sent its done
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.interrupted.sort()).toEqual(['A', 'B']);
+    // Whoever answers the re-offer says done instead of where it is.
+    t.net.wire.tamper = data =>
+      decodeFrame(data)?.kind === 'resume'
+        ? encodeFrame({ kind: 'done', sha256: [] })
+        : data;
+
+    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS + 1_000);
+
+    expect(t.ends).toEqual([]);
+    await vi.advanceTimersByTimeAsync(RESUME_TTL_MS);
+    expect(t.ends).toEqual(['A:CHANNEL_LOST']);
+  });
+
+  it("a re-offer answered done without the receiver's token does not end it done", async () => {
+    vi.useFakeTimers();
+    const t = dropped({ cut: () => {} });
+    loseDone(t.net);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.ends).toEqual(['B:done']);
+    expect(t.interrupted).toEqual(['A']);
+    let bare = 0;
+    t.net.wire.tamper = data => {
+      const frame = decodeFrame(data);
+      if (frame?.kind === 'resume') return new ArrayBuffer(0);
+      if (frame?.kind === 'done' && !frame.sha256.length) bare++;
+      return data;
+    };
+
+    await vi.advanceTimersByTimeAsync(3 * OPEN_TIMEOUT_MS);
+    expect(bare).toBeGreaterThan(0);
+    expect(t.ends).toEqual(['B:done']);
+
+    t.net.wire.tamper = data => data; // the receiver's own ack gets through
+    await vi.advanceTimersByTimeAsync(3 * OPEN_TIMEOUT_MS);
+    expect(t.ends.sort()).toEqual(['A:done', 'B:done']);
+  });
+
+  it('a channel lost before the first resume ends CHANNEL_LOST, not interrupted', async () => {
+    const t = dropped({ cut: () => {} });
+    t.net.wire.tamper = data =>
+      decodeFrame(data)?.kind === 'resume' ? new ArrayBuffer(0) : data;
+    await settle();
+    expect(t.ends).toEqual([]);
+
+    t.net.peers[0].cut();
+
+    expect(t.ends).toEqual(['A:CHANNEL_LOST']);
+    expect(t.interrupted).toEqual(['B']);
+  });
+
   it('a channel lost while the receiver saves still ends done on both sides', async () => {
     const s = sink();
     s.save.mockImplementation(async () => t.net.peers[1].cut());
@@ -1170,6 +1225,38 @@ describe('resume after the channel drops', () => {
         expect(payload).toMatchObject({ roomId: 'r2' });
       }
     }
+  });
+
+  it('a room change while the first offer is being made never retargets it', async () => {
+    const r = relay();
+    const net = network();
+    // A new socket claims B's device (deviceUuid) in the new room.
+    const replacement = { ...devices.B, id: 'X' };
+    const deps = {
+      roomId: 'r1',
+      createPeer: net.createPeer,
+      peerOf: (id: string) =>
+        ({ ...devices, X: replacement }[id as 'A'] as never),
+    };
+    const ends: string[] = [];
+    let make!: () => void;
+    vi.spyOn(r.A, 'getTurnIceServers').mockImplementationOnce(
+      () => new Promise(res => (make = () => res([]))),
+    );
+    const offers = vi.spyOn(r.A, 'sendOffer');
+    sendFiles({ ...deps, client: r.A }, 'B', [file(100_000)], {
+      onEnd: o => ends.push(`A:${o}`),
+    });
+
+    r.push('A', 'room:peers', {
+      roomKey: 'r2',
+      peers: [devices.A, replacement],
+    });
+    make();
+    await vi.waitFor(() => expect(ends).toEqual(['A:CHANNEL_LOST']));
+
+    expect(net.peers.map(p => p.peerId)).not.toContain('X');
+    expect(offers.mock.calls.filter(([p]) => p.to === 'X')).toHaveLength(0);
   });
 
   it('a replaced peer opening late does not stop the next room restart', async () => {

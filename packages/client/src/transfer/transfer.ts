@@ -246,13 +246,20 @@ export function createSender(
   paceSend = false,
 ): Transfer & {
   start(): Promise<void>;
-  /** Stops the running loop; a stale read in it can't end the transfer. */
+  /**
+   * Stops the running loop; a stale read in it can't end the transfer. The
+   * next channel's `done` counts only after its `resume` (our token).
+   */
   pause(): void;
+  /** A receiver's token is pinned: a resume can only go back to it. */
+  readonly pinned: boolean;
+  /** This channel verified its receiver via a matching `resume` frame. */
+  readonly verified: boolean;
   readonly cancelling: boolean;
 } {
   const self = endpoint(channel, {
     onEnd(outcome) {
-      pause();
+      stopLoop();
       events.onEnd(outcome);
     },
   });
@@ -270,16 +277,24 @@ export function createSender(
   // The first receiver's: a later `resume` must carry it, so a socket that
   // only claims that device (deviceUuid) can't have the file re-sent to it.
   let token: string | undefined;
+  let sentDone = false;
+  let maxSent = 0; // bytes posted: the furthest a resume may point
+  // This channel's receiver sent its resume (token), so its `done` is its own.
+  let verified = false;
 
-  function pause() {
+  function stopLoop() {
     run++; // stops the running loop, even one parked waiting for credit
     const ready = onCredit;
     onCredit = undefined;
     ready?.();
   }
+  function pause() {
+    stopLoop();
+    verified = false;
+  }
 
   async function stream(file: number, chunk: number) {
-    pause(); // a resume stops the loop of the channel before
+    stopLoop(); // a resume stops the loop of the channel before
     const mine = run;
     const stale = () => self.ended || run !== mine;
     acknowledged = Math.min(
@@ -368,12 +383,20 @@ export function createSender(
             totalChunks,
             data,
           });
+          maxSent = Math.max(maxSent, sent);
         }
         if (hash) digests[f] = bytesToHex(hash.digest());
       }
       if (stale()) return;
       events.onHashes?.(digests);
-      self.post({ kind: 'done', sha256: digests });
+      const wasSentDone = sentDone;
+      sentDone = true; // first: a channel may deliver the reply within post
+      try {
+        self.post({ kind: 'done', sha256: digests });
+      } catch (err) {
+        sentDone = wasSentDone;
+        throw err;
+      }
     } catch {
       // Channel gone: the controller interrupts or ends the transfer.
     }
@@ -382,6 +405,11 @@ export function createSender(
   /** Only a point already sent: the frame comes from the other device. */
   function canResume(file: number, chunk: number) {
     if (file > files.length) return false;
+    const pos =
+      file === files.length
+        ? totalBytes
+        : Math.min(offsets[file] + chunk * CHUNK_SIZE, offsets[file + 1]);
+    if (pos > maxSent) return false;
     if (!prehashed && file > digests.length) {
       // Only empty files unhashed before it (the receiver skips them):
       // the stream starts at the first of those, so each gets its digest.
@@ -413,6 +441,7 @@ export function createSender(
         }
         if (canResume(frame.file, frame.chunk)) {
           token = frame.token;
+          verified = true;
           void stream(
             prehashed ? frame.file : Math.min(frame.file, digests.length),
             frame.chunk,
@@ -430,14 +459,22 @@ export function createSender(
         }
         events.onProgress?.({ percent, speed, secondsLeft });
       } else if (frame?.kind === 'paced-receive') window = PACED_WINDOW;
-      else if (frame?.kind === 'done') self.end('done');
-      else if (frame?.kind === 'cancel') {
+      else if (frame?.kind === 'done') {
+        // Only after ours, and on a re-offer only from the receiver itself.
+        if (sentDone && (!token || verified)) self.end('done');
+      } else if (frame?.kind === 'cancel') {
         console.warn('transfer: remote cancel');
         self.end('cancelled');
       } else if (frame?.kind === 'error') self.end(frame.code);
     },
     cancel: () => self.cancel(),
     pause,
+    get pinned() {
+      return !!token;
+    },
+    get verified() {
+      return verified;
+    },
     get cancelling() {
       return self.cancelling;
     },
@@ -452,6 +489,8 @@ export function createReceiver(
   resume(): void;
   /** Drops what isn't saved; for an end the engine doesn't see (once). */
   stop(): void;
+  /** Proves it's us to the sender on a later channel (`resume`). */
+  readonly token: string;
   readonly cancelling: boolean;
 } {
   let saved = false;
@@ -670,6 +709,7 @@ export function createReceiver(
       if (!stopped) self.cancel();
     },
     stop,
+    token,
     get cancelling() {
       return self.cancelling;
     },

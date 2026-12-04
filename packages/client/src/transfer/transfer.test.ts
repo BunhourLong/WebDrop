@@ -371,6 +371,114 @@ describe('resume after the channel drops', () => {
     expect(onEnd).toHaveBeenCalledExactlyOnceWith('cancelled');
   });
 
+  const done = encodeFrame({ kind: 'done', sha256: [] });
+
+  it('ignores a done after its own done failed to send', async () => {
+    const onEnd = vi.fn();
+    let fail = true;
+    const channel: Channel = {
+      bufferedAmount: 0,
+      send: b => {
+        if (fail && decodeFrame(b)?.kind === 'done') throw new Error('closed');
+      },
+      drained: async () => {},
+    };
+    const s = createSender(channel, [{ fileId: ids[0], data: bytes(10) }], {
+      onEnd,
+    });
+    await s.start();
+    fail = false;
+
+    s.receive(done);
+
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+
+  it('a prehashed file resumes only from a point it already sent', async () => {
+    const C = CHUNK_SIZE;
+    const data = bytes(20 * C);
+    // The first 16-chunk block is read; the next never comes back.
+    const read = vi.fn((start: number, end: number) =>
+      start < 16 * C
+        ? Promise.resolve(data.slice(start, end))
+        : new Promise<ArrayBuffer>(() => {}),
+    );
+    const { channel, frames } = recorder();
+    const onEnd = vi.fn();
+    const s = createSender(
+      channel,
+      [
+        {
+          fileId: ids[0],
+          size: data.byteLength,
+          read,
+          sha256: 'ab'.repeat(32),
+        },
+      ],
+      { onEnd },
+    );
+    const resume = (file: number, chunk: number) =>
+      s.receive(encodeFrame({ kind: 'resume', file, chunk, token }));
+
+    resume(1, 0); // all in: nothing sent yet
+    resume(0, 1);
+    expect(read).not.toHaveBeenCalled();
+    expect(frames).toEqual([]);
+    expect(s.pinned).toBe(false);
+
+    resume(0, 0);
+    await vi.waitFor(() => expect(frames).toHaveLength(16));
+    resume(0, 17); // past what was sent: ignored
+    resume(0, 16);
+
+    expect(read.mock.calls).toEqual([
+      [0, 16 * C],
+      [16 * C, 20 * C], // first loop: parked
+      [16 * C, 20 * C], // the resume from chunk 16
+    ]);
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+
+  it('ignores a done before it sent its own', () => {
+    const onEnd = vi.fn();
+    const s = createSender(
+      recorder().channel,
+      [{ fileId: ids[0], data: bytes(10) }],
+      { onEnd },
+    );
+    s.receive(done);
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+
+  it("after a pause, only a done behind the receiver's token ends it done", () => {
+    const sent = () => {
+      const { channel, frames } = recorder();
+      const onEnd = vi.fn();
+      const s = createSender(channel, [{ fileId: ids[0], data: bytes(10) }], {
+        onEnd,
+      });
+      s.receive(encodeFrame({ kind: 'resume', file: 0, chunk: 0, token }));
+      s.pause(); // the channel went after our done: a re-offer follows
+      return { s, onEnd, frames };
+    };
+    const allIn = (t: string) =>
+      encodeFrame({ kind: 'resume', file: 1, chunk: 0, token: t });
+
+    const a = sent();
+    expect(a.frames.map(f => f?.kind)).toEqual(['chunk', 'done']);
+    a.s.receive(done); // anyone answering the re-offer
+    expect(a.onEnd).not.toHaveBeenCalled();
+    a.s.receive(allIn(token));
+    expect(a.frames.map(f => f?.kind)).toEqual(['chunk', 'done', 'done']);
+    a.s.receive(done);
+    expect(a.onEnd).toHaveBeenCalledExactlyOnceWith('done');
+
+    const b = sent();
+    b.s.receive(allIn(ids[0]));
+    b.s.receive(done);
+    expect(b.onEnd).toHaveBeenCalledExactlyOnceWith('cancelled');
+  });
+
   it('a resume stops the loop still waiting on the old channel', async () => {
     let drain!: () => void;
     const { channel, frames } = recorder();

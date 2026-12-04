@@ -298,14 +298,18 @@ export function sendFiles(
         .then(c.releaseIce, () => c.finish('CHANNEL_LOST'));
     };
     const c = link(deps, attemptRoomId, remote, {
-      onData: d => sender.receive(d),
+      onData(d) {
+        sender.receive(d);
+        if (sender.verified && hold) {
+          clearTimeout(hold);
+          hold = undefined;
+        }
+      },
       onConnectionPath: events.onConnectionPath,
       // Data starts with the receiver's `resume` (where it is, 0 at first).
       onOpen() {
         linkOpened = true;
         opened = true;
-        clearTimeout(hold);
-        hold = undefined;
       },
       onEnd(outcome) {
         clearTimeout(expiry);
@@ -315,7 +319,9 @@ export function sendFiles(
           return;
         }
         if (ended) return;
-        if (outcome === 'CHANNEL_LOST' && opened && device) {
+        // Before the first resume pins a token, any socket claiming the
+        // device could be the one to resume it: end instead.
+        if (outcome === 'CHANNEL_LOST' && opened && sender.pinned && device) {
           conn = undefined;
           sender.pause(); // a read still in flight can't end it meanwhile
           interrupt();
@@ -386,6 +392,9 @@ export function sendFiles(
     roomId = roomKey;
     const back = peers.find(p => p.deviceUuid === device);
     if (!back) return;
+    // Another socket claiming the device: only a pinned resume (its token
+    // checked) may go there, never the first offer.
+    if ((!opened || !sender.pinned) && back.id !== target) return;
     target = back.id; // even while the old link is up: it may be dead
     // Still negotiating in the old room: start over in this one. A first
     // offer already sent is left alone (a repeat would be declined).
@@ -444,9 +453,14 @@ export function onIncomingTransfer(
   const ackTimers = new Set<ReturnType<typeof setTimeout>>();
   let disposed = false; // unsubscribed: nothing left to answer re-offers
 
-  /** Answers `device`'s re-offer of a finished transfer with `done`. */
+  /**
+   * Answers `device`'s re-offer of a finished transfer with `done`, behind
+   * our token: the sender takes a `done` only from its receiver.
+   */
   function ackDone(
     device: string,
+    token: string,
+    fileCount: number,
     sender: PeerId,
     offered: SessionDescription,
     roomId: RoomId,
@@ -458,6 +472,9 @@ export function onIncomingTransfer(
         onData() {},
         onOpen() {
           try {
+            ack.peer.send(
+              encodeFrame({ kind: 'resume', file: fileCount, chunk: 0, token }),
+            );
             ack.peer.send(encodeFrame({ kind: 'done', sha256: [] }));
           } catch {
             // Gone again: the sender's next re-offer tries again.
@@ -477,10 +494,15 @@ export function onIncomingTransfer(
       .then(ack.releaseIce, () => ack.finish('CHANNEL_LOST'));
   }
   /** Our `done` may have gone with the channel: ack re-offers for a while. */
-  function keepDoneAck(offerId: string, device: string) {
+  function keepDoneAck(
+    offerId: string,
+    device: string,
+    token: string,
+    fileCount: number,
+  ) {
     if (disposed) return;
     sessions.set(offerId, (sender, offered, roomId) =>
-      ackDone(device, sender, offered, roomId),
+      ackDone(device, token, fileCount, sender, offered, roomId),
     );
     const t = setTimeout(() => {
       ackTimers.delete(t);
@@ -496,7 +518,7 @@ export function onIncomingTransfer(
     offer,
   }: IncomingOfferPayload) => {
     if (!offer) return;
-    const { offerId } = offer;
+    const { offerId, files } = offer;
     const decline = () =>
       void client
         .sendAnswer({
@@ -552,8 +574,9 @@ export function onIncomingTransfer(
           clearTimeout(hold);
           receiver.stop(); // the hold's end: the engine itself never ended
           // Anything but done: a re-offer is declined.
-          if (outcome === 'done' && device) keepDoneAck(offerId, device);
-          else sessions.delete(offerId);
+          if (outcome === 'done' && device) {
+            keepDoneAck(offerId, device, receiver.token, files.length);
+          } else sessions.delete(offerId);
           conn?.finish(outcome); // the hold can end it mid-attempt
           events.onEnd(outcome);
         }
