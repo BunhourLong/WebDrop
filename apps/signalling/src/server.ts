@@ -13,12 +13,14 @@ function main(): void {
   const httpServer = createServer(app);
   const io = createSocketServer(httpServer);
 
-  httpServer.listen(env.PORT, () => {
+  const onListening = (): void => {
     logger.info(
       { port: env.PORT, corsOrigins: env.CORS_ORIGINS, env: env.NODE_ENV },
       'signalling server listening',
     );
-  });
+  };
+  if (env.HOST) httpServer.listen(env.PORT, env.HOST, onListening);
+  else httpServer.listen(env.PORT, onListening);
 
   const shutdown = (signal: string): void => {
     logger.info({ signal }, 'shutting down');

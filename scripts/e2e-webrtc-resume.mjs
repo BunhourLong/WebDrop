@@ -332,6 +332,8 @@ async function run() {
     cwd: signallingRoot,
     env: {
       ...process.env,
+      HOST: '127.0.0.1',
+      DOTENV_CONFIG_OVERRIDE: '',
       PORT: String(sigPort),
       CORS_ORIGINS: origin,
       TRUST_PROXY_HOPS: '0',
@@ -365,7 +367,7 @@ export default {
     cwd: webRoot,
     env: {
       ...process.env,
-      VITE_SIGNALLING_URL: `http://localhost:${sigPort}`,
+      VITE_SIGNALLING_URL: `http://127.0.0.1:${sigPort}`,
       VITE_FORCE_TURN_RELAY: '',
       VITE_FIREBASE_API_KEY: '',
       VITE_FIREBASE_AUTH_DOMAIN: '',
