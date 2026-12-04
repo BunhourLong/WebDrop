@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import type { TransferView } from '@webdrop/client';
 import {
   interruptedToast,
+  nextTransferToast,
   transferOutcome,
   transferToast,
 } from './transferToast';
@@ -86,6 +87,77 @@ test('a dropped channel gets an immediate toast, unlike the quiet endings', () =
     kind: 'error',
     message: 'Connection lost. Reconnecting to Laptop…',
   });
+});
+
+describe('nextTransferToast', () => {
+  const labelOf = () => 'Laptop';
+  const reconnecting = {
+    kind: 'error',
+    message: 'Connection lost. Reconnecting to Laptop…',
+  };
+
+  test('toasts an interruption once across duplicate renders', () => {
+    const toasted = new Map<string, TransferView['status']>();
+    const interrupted = t({ status: 'interrupted' });
+    expect(nextTransferToast([interrupted], toasted, labelOf)).toEqual(
+      reconnecting,
+    );
+    expect(
+      nextTransferToast([{ ...interrupted }], toasted, labelOf),
+    ).toBeUndefined();
+  });
+
+  test.each(['sending', 'receiving'] as const)(
+    'toasts a second interruption after resuming %s',
+    status => {
+      const toasted = new Map<string, TransferView['status']>();
+      const interrupted = t({
+        status: 'interrupted',
+        direction: status === 'sending' ? 'out' : 'in',
+      });
+      expect(nextTransferToast([interrupted], toasted, labelOf)).toEqual(
+        reconnecting,
+      );
+      expect(
+        nextTransferToast([{ ...interrupted, status }], toasted, labelOf),
+      ).toBeUndefined();
+      expect(nextTransferToast([interrupted], toasted, labelOf)).toEqual(
+        reconnecting,
+      );
+    },
+  );
+
+  test.each([
+    [
+      ['sending', 'done'],
+      [undefined, { kind: 'success', message: 'Sent photo.jpg to Laptop' }],
+    ],
+    [
+      ['CHANNEL_LOST'],
+      [
+        {
+          kind: 'error',
+          message: "Couldn't send photo.jpg to Laptop. The connection dropped.",
+        },
+      ],
+    ],
+    [
+      ['sending', 'cancelled'],
+      [undefined, undefined],
+    ],
+  ] as const)(
+    'handles the outcome after interruption and %j',
+    (statuses, expected) => {
+      const toasted = new Map<string, TransferView['status']>();
+      expect(
+        nextTransferToast([t({ status: 'interrupted' })], toasted, labelOf),
+      ).toEqual(reconnecting);
+      const notes = statuses.map(status =>
+        nextTransferToast([t({ status })], toasted, labelOf),
+      );
+      expect(notes).toEqual(expected);
+    },
+  );
 });
 
 test('the notification row: success, error with its reason, or neutral', () => {

@@ -1,5 +1,4 @@
 /**
- * Environment constants. Mirrors egdi-v2's environments/environment.tsx.
  * Imported as `@environments/environment`.
  *
  * Values come from apps/app/.env (see .env.example). Firebase config is in the

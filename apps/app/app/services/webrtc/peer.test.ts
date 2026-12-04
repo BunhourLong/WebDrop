@@ -31,9 +31,7 @@ class MockPC {
   constructor(public config: object) {
     MockPC.last = this;
   }
-  createDataChannel() {
-    return this.channel;
-  }
+  createDataChannel = jest.fn(() => this.channel);
   async createOffer() {
     return { type: 'offer', sdp: 'v=0' };
   }
@@ -67,6 +65,9 @@ test('offerer opens an arraybuffer channel; data, ICE and send are wired', async
   });
 
   expect(await peer.createOffer()).toEqual({ type: 'offer', sdp: 'v=0' });
+  expect(pc.createDataChannel).toHaveBeenCalledWith('webdrop', {
+    ordered: true,
+  });
   expect(pc.channel.binaryType).toBe('arraybuffer');
 
   const chunk = new ArrayBuffer(4);

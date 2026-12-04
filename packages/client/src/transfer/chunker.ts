@@ -146,7 +146,7 @@ export function decodeFrame(buffer: ArrayBuffer): Frame | undefined {
       return { kind: 'done', sha256 };
     }
     case 'cancel':
-      return { kind: 'cancel' };
+      return bytes.length === 1 ? { kind: 'cancel' } : undefined;
     case 'paced-receive':
       return bytes.length === 1 ? { kind: 'paced-receive' } : undefined;
     case 'error': {

@@ -61,6 +61,7 @@ describe('encodeFrame / decodeFrame', () => {
       Uint8Array.of(4, 9).buffer, // unknown error code
       Uint8Array.of(2, 1).buffer, // done with a partial digest
       Uint8Array.of(5, 0, 0).buffer, // resume cut short
+      Uint8Array.of(3, 0).buffer, // cancel with trailing bytes
     ]) {
       expect(decodeFrame(junk)).toBeUndefined();
     }

@@ -350,3 +350,15 @@ test('engine outcomes map to the stored ones', () => {
   expect(historyOutcome('HASH_MISMATCH')).toBe('failed');
   expect(historyOutcome('CHANNEL_LOST')).toBe('failed');
 });
+
+test('a room key change on the same client keeps the incoming listener', () => {
+  vi.mocked(onIncomingTransfer).mockReturnValue(() => {});
+  const createPeer = vi.fn();
+  const { rerender } = renderHook(
+    ({ l }) => useTransfers(l, createPeer, { onFile: vi.fn() }),
+    { initialProps: { l: link } },
+  );
+  // Its accepted transfers (and offers seen) live in that listener.
+  rerender({ l: { ...link, roomId: 'room-2' } as RoomLink });
+  expect(onIncomingTransfer).toHaveBeenCalledOnce();
+});

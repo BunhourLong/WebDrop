@@ -85,10 +85,11 @@ export async function sendable(file: PickedFile): Promise<OutgoingFile> {
     : undefined;
   const path = copy ?? picked;
   try {
+    const statSize = Number((await RNFS.stat(path)).size);
     return {
       name: file.name,
       mime: file.mime,
-      size: file.size || Number((await RNFS.stat(path)).size),
+      size: Number.isFinite(statSize) ? statSize : file.size,
       read: async (start, end) =>
         toBytes(await RNFS.read(path, end - start, start, 'base64')),
       sha256: await RNFS.hash(path, 'sha256'),

@@ -101,7 +101,9 @@ export const createPeer: CreatePeer = ({
     },
     async createOffer() {
       await configureTurn();
-      wire(pc.createDataChannel('webdrop'));
+      // Explicit config: react-native-webrtc on iOS converts undefined to nil,
+      // which zero-initializes DataChannelInit (ordered = false).
+      wire(pc.createDataChannel('webdrop', { ordered: true }));
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       return toDescription(offer);
