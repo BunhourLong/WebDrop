@@ -7,7 +7,9 @@ import {
   HIGH_WATER,
   createReceiver,
   createSender,
+  sizeOf,
   type Channel,
+  type SourceFile,
 } from './transfer';
 
 const ids = [
@@ -16,10 +18,10 @@ const ids = [
 ];
 const bytes = (n: number) =>
   Uint8Array.from({ length: n }, (_, i) => i % 251).buffer;
-const offerOf = (sizes: number[]): TransferOffer => ({
+const offerOf = (sizes: number[], fileIds = ids): TransferOffer => ({
   offerId: '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
   files: sizes.map((size, i) => ({
-    fileId: ids[i],
+    fileId: fileIds[i],
     name: `f${i}`,
     size,
     mime: 'application/octet-stream',
@@ -136,6 +138,25 @@ describe('sender → receiver', () => {
     expect(t.got.size).toBe(0);
     expect(t.ends).toEqual({ sender: 'cancelled', receiver: 'cancelled' });
   });
+  it('says a cancel came from the other side, on both sides', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const cancel = encodeFrame({ kind: 'cancel' });
+      createSender(recorder().channel, [], { onEnd: () => {} }).receive(cancel);
+      expect(warn.mock.calls).toEqual([['transfer: remote cancel']]);
+      createReceiver(recorder().channel, offerOf([10]), {
+        onFile: () => {},
+        onEnd: () => {},
+      }).receive(cancel);
+      expect(warn.mock.calls).toEqual([
+        ['transfer: remote cancel'],
+        ['transfer: remote cancel'],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('ignores frames that arrive after it ended', async () => {
     const onProgress = vi.fn();
     const onEnd = vi.fn();
@@ -158,15 +179,21 @@ describe('resume after the channel drops', () => {
     return out.buffer;
   };
 
-  /** A link that goes down after the receiver has `cut` chunks. */
-  function droppingLink(data: ArrayBuffer, cut: number) {
+  /** A link that goes down after the receiver has `cut` chunks of the last file. */
+  function droppingLink(
+    files: ({ fileId: string } & SourceFile)[],
+    cut: number,
+    paceSend = false,
+  ) {
     let up = true;
     let dropped = false;
     const sent: number[] = [];
     const ends = { sender: '', receiver: '' };
-    let got: ArrayBuffer | undefined;
+    const got = new Map<string, ArrayBuffer>();
+    const hashes: string[][] = [];
     let senderEnded!: () => void;
     const senderDone = new Promise<void>(r => (senderEnded = r));
+    const last = files[files.length - 1].fileId;
     let sender: ReturnType<typeof createSender>;
     const receiver = createReceiver(
       {
@@ -177,8 +204,15 @@ describe('resume after the channel drops', () => {
           sender.receive(b);
         },
       },
-      offerOf([size]),
-      { onFile: (_, d) => (got = d), onEnd: o => (ends.receiver = o) },
+      offerOf(
+        files.map(sizeOf),
+        files.map(f => f.fileId),
+      ),
+      {
+        onFile: (f, d) => got.set(f.fileId, d),
+        onHashes: h => hashes.push(h),
+        onEnd: o => (ends.receiver = o),
+      },
     );
     sender = createSender(
       {
@@ -189,19 +223,25 @@ describe('resume after the channel drops', () => {
           const frame = decodeFrame(b);
           if (frame?.kind === 'chunk') sent.push(frame.index);
           receiver.receive(b);
-          if (!dropped && frame?.kind === 'chunk' && frame.index === cut - 1) {
+          if (
+            !dropped &&
+            frame?.kind === 'chunk' &&
+            frame.fileId === last &&
+            frame.index === cut - 1
+          ) {
             dropped = true;
             up = false;
           }
         },
       },
-      [{ fileId: ids[0], data }],
+      files,
       {
         onEnd: o => {
           ends.sender = o;
           senderEnded();
         },
       },
+      paceSend,
     );
     /** A new channel: the receiver says where it is. */
     const reconnect = () => {
@@ -209,8 +249,9 @@ describe('resume after the channel drops', () => {
       sent.length = 0;
       receiver.resume();
     };
-    return { sender, sent, ends, got: () => got, senderDone, reconnect };
+    return { sender, sent, ends, got, hashes, senderDone, reconnect };
   }
+  const digest = (b: ArrayBuffer) => bytesToHex(sha256(new Uint8Array(b)));
 
   it.each([
     [160, 160], // on a checkpoint: nothing is sent twice
@@ -219,7 +260,7 @@ describe('resume after the channel drops', () => {
     'a 20 MB file cut after %i chunks resumes from %i and arrives whole',
     async (cut, from) => {
       const data = big();
-      const t = droppingLink(data, cut);
+      const t = droppingLink([{ fileId: ids[0], data }], cut);
 
       await t.sender.start();
       expect(t.ends).toEqual({ sender: '', receiver: '' });
@@ -231,10 +272,63 @@ describe('resume after the channel drops', () => {
       expect(t.sent).toHaveLength(320 - from);
       expect(t.ends).toEqual({ sender: 'done', receiver: 'done' });
       // toEqual walks 20 M indexes and runs out of memory; a digest won't.
-      const digest = (b: ArrayBuffer) => bytesToHex(sha256(new Uint8Array(b)));
-      expect(digest(t.got()!)).toBe(digest(data));
+      expect(digest(t.got.get(ids[0])!)).toBe(digest(data));
     },
   );
+
+  it('a paced, prehashed read resumes mid-block from the exact chunk', async () => {
+    const C = CHUNK_SIZE;
+    const size = 80 * C + 5; // 81 chunks: past the 2 MB pacing window
+    const data = bytes(size);
+    const read = vi.fn(async (start: number, end: number) =>
+      data.slice(start, end),
+    );
+    const t = droppingLink(
+      [{ fileId: ids[0], size, read, sha256: digest(data) }],
+      21, // not on a 16-chunk checkpoint
+      true,
+    );
+
+    await t.sender.start();
+    t.reconnect();
+    await t.senderDone;
+
+    expect(t.sent[0]).toBe(21);
+    expect(read.mock.calls).toEqual([
+      [0, 16 * C],
+      [16 * C, 32 * C],
+      [21 * C, 32 * C], // the resume reads from its chunk, not the block
+      [32 * C, 48 * C],
+      [48 * C, 64 * C],
+      [64 * C, 80 * C],
+      [80 * C, size],
+    ]);
+    expect(t.ends).toEqual({ sender: 'done', receiver: 'done' });
+    expect(digest(t.got.get(ids[0])!)).toBe(digest(data));
+  });
+
+  it('an empty first file neither stalls the resume nor its digest', async () => {
+    const empty = new ArrayBuffer(0);
+    const data = bytes(20 * CHUNK_SIZE + 7); // 21 chunks
+    const t = droppingLink(
+      [
+        { fileId: ids[0], data: empty },
+        { fileId: ids[1], data },
+      ],
+      18, // past the 16-chunk checkpoint
+    );
+
+    t.reconnect(); // the receiver opens with where it is: past file 0
+    await vi.waitFor(() => expect(t.sent.length).toBeGreaterThan(0));
+    t.reconnect();
+    await t.senderDone;
+
+    expect(t.sent[0]).toBe(16);
+    expect(t.ends).toEqual({ sender: 'done', receiver: 'done' });
+    expect(t.got.get(ids[0])!.byteLength).toBe(0);
+    expect(digest(t.got.get(ids[1])!)).toBe(digest(data));
+    expect(t.hashes).toEqual([[digest(empty), digest(data)]]);
+  });
 
   const token = ids[1];
 
@@ -569,6 +663,371 @@ describe('streaming (large files)', () => {
     await s.start();
     expect(onEnd).toHaveBeenCalledWith('cancelled');
     expect(frames).toEqual([{ kind: 'cancel' }]);
+  });
+
+  // The controller pauses on a lost channel: a read still in flight there
+  // must not end a transfer that can resume.
+  it.each([
+    ['fails', () => Promise.reject(new Error('gone'))],
+    ['comes back short', async () => new ArrayBuffer(40)],
+  ])('a read that %s after a pause does not cancel', async (_, outcome) => {
+    let finishRead!: () => void;
+    const { channel, frames } = recorder();
+    const onEnd = vi.fn();
+    const read = () => new Promise<void>(r => (finishRead = r)).then(outcome);
+    const s = createSender(channel, [{ fileId: ids[0], size: 100, read }], {
+      onEnd,
+    });
+    const sending = s.start();
+    s.pause();
+    finishRead();
+    await sending;
+    expect(onEnd).not.toHaveBeenCalled();
+    expect(frames).toEqual([]);
+  });
+
+  it('ends done when the channel goes before its last done frame', async () => {
+    const { sink } = sinkFor();
+    const onEnd = vi.fn();
+    const unhandled = vi.fn();
+    // Node's, untyped here: no @types/node in this package.
+    const { process } = globalThis as unknown as {
+      process: Record<'on' | 'off', (e: string, fn: () => void) => void>;
+    };
+    process.on('unhandledRejection', unhandled);
+    try {
+      const channel: Channel = {
+        bufferedAmount: 0,
+        send: b => {
+          if (decodeFrame(b)?.kind === 'done') throw new Error('closed');
+        },
+        drained: async () => {},
+      };
+      const data = bytes(10);
+      const r = createReceiver(channel, offerOf([10]), {
+        open: () => sink,
+        onEnd,
+      });
+      [...chunksOf(ids[0], data)].forEach(c => r.receive(encodeFrame(c)));
+      r.receive(encodeFrame({ kind: 'done', sha256: [hex(data)] }));
+      await vi.waitFor(() => expect(onEnd).toHaveBeenCalledWith('done'));
+      await new Promise(res => setTimeout(res, 0));
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(sink.save).toHaveBeenCalledOnce();
+  });
+
+  it('a cancel from onHashes keeps the file unsaved', async () => {
+    const { sink } = sinkFor();
+    const onEnd = vi.fn();
+    const { channel, frames } = recorder();
+    const data = bytes(10);
+    const r = createReceiver(channel, offerOf([10]), {
+      open: () => sink,
+      onHashes: () => r.cancel(),
+      onEnd,
+    });
+    [...chunksOf(ids[0], data)].forEach(c => r.receive(encodeFrame(c)));
+    r.receive(encodeFrame({ kind: 'done', sha256: [hex(data)] }));
+    await vi.waitFor(() => expect(onEnd).toHaveBeenCalled());
+    await new Promise(res => setTimeout(res, 0));
+
+    expect(onEnd.mock.calls).toEqual([['cancelled']]);
+    expect(sink.save).not.toHaveBeenCalled();
+    expect(sink.discard).toHaveBeenCalledOnce();
+    expect(frames.some(f => f?.kind === 'done')).toBe(false);
+  });
+
+  it('a cancel while handing over files stops at that file', () => {
+    const got: string[] = [];
+    const onEnd = vi.fn();
+    const { channel, frames } = recorder();
+    const files = [bytes(10), bytes(20)];
+    const r = createReceiver(channel, offerOf([10, 20]), {
+      onFile(file) {
+        got.push(file.fileId);
+        r.cancel();
+      },
+      onEnd,
+    });
+    files.forEach((f, i) =>
+      [...chunksOf(ids[i], f)].forEach(c => r.receive(encodeFrame(c))),
+    );
+    r.receive(encodeFrame({ kind: 'done', sha256: files.map(hex) }));
+
+    expect(got).toEqual([ids[0]]);
+    expect(onEnd.mock.calls).toEqual([['cancelled']]);
+    expect(frames.some(f => f?.kind === 'done')).toBe(false);
+  });
+
+  it('stop discards unsaved sinks, once', () => {
+    const { sink } = sinkFor();
+    const r = createReceiver(recorder().channel, offerOf([10]), {
+      open: () => sink,
+      onEnd: () => {},
+    });
+    r.stop();
+    r.stop();
+    r.cancel();
+    expect(sink.discard).toHaveBeenCalledOnce();
+  });
+
+  it('stop waits out a write in flight, then skips the rest and discards', async () => {
+    const order: string[] = [];
+    let finishWrite!: () => void;
+    const sink = {
+      write: vi.fn(() => {
+        order.push('write');
+        return new Promise<void>(r => (finishWrite = r));
+      }),
+      save: vi.fn(async () => {}),
+      discard: vi.fn(() => void order.push('discard')),
+    };
+    const onProgress = vi.fn();
+    const data = bytes(CHUNK_SIZE + 1);
+    const r = createReceiver(recorder().channel, offerOf([CHUNK_SIZE + 1]), {
+      open: () => sink,
+      onProgress,
+      onEnd: () => {},
+    });
+    [...chunksOf(ids[0], data)].forEach(c => r.receive(encodeFrame(c)));
+    await vi.waitFor(() => expect(sink.write).toHaveBeenCalledOnce());
+
+    r.stop();
+    expect(sink.discard).not.toHaveBeenCalled(); // a native write still runs
+
+    finishWrite();
+    await vi.waitFor(() => expect(sink.discard).toHaveBeenCalledOnce());
+    await new Promise(res => setTimeout(res, 0));
+    expect(order).toEqual(['write', 'discard']);
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+
+  it('warns without the error text: it may hold a file path', async () => {
+    const secret = () =>
+      Object.assign(new Error('ENOENT: /private/var/secret/file.bin'), {
+        code: 'ENOENT',
+      });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await createSender(
+        recorder().channel,
+        [{ fileId: ids[0], size: 100, read: () => Promise.reject(secret()) }],
+        { onEnd: () => {} },
+      ).start();
+      const data = bytes(10);
+      for (const which of ['write', 'save'] as const) {
+        const { sink } = sinkFor();
+        sink[which].mockRejectedValue(secret());
+        const onEnd = vi.fn();
+        const r = createReceiver(recorder().channel, offerOf([10]), {
+          open: () => sink,
+          onEnd,
+        });
+        [...chunksOf(ids[0], data)].forEach(c => r.receive(encodeFrame(c)));
+        r.receive(encodeFrame({ kind: 'done', sha256: [hex(data)] }));
+        await vi.waitFor(() => expect(onEnd).toHaveBeenCalledWith('cancelled'));
+      }
+      const said = warn.mock.calls.map(([m]) => m);
+      expect(said).toEqual(
+        expect.arrayContaining([
+          'transfer: source read failed',
+          'transfer: sink write failed',
+          'transfer: sink save failed',
+        ]),
+      );
+      for (const [m, info] of warn.mock.calls) {
+        if (/failed$/.test(m)) expect(info).toMatchObject({ code: 'ENOENT' });
+      }
+      const all = JSON.stringify(warn.mock.calls);
+      expect(all).not.toContain('/private/var/secret');
+      expect(all).not.toContain('ENOENT:');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each([
+    [
+      'an Error',
+      Object.assign(new TypeError('x'), { code: 'E /tmp/a b' }),
+      'TypeError',
+    ],
+    ['anything else', { code: '/private/var/secret' }, 'unknown'],
+    [
+      'a PIN-shaped code',
+      Object.assign(new Error('x'), { code: '1234' }),
+      'Error',
+    ],
+    ['a token-shaped code', { code: 'tok_ab12' }, 'unknown'],
+    ['a bare PIN-shaped code', { code: '1234' }, 'unknown'],
+    [
+      'a custom name',
+      Object.assign(new Error('x'), { name: '/private/var/secret/file.bin' }),
+      'unknown',
+    ],
+    [
+      'an iOS domain code',
+      { code: 'ENSPOSIXERRORDOMAIN24' },
+      'ENSPOSIXERRORDOMAIN24',
+    ],
+    ['an unknown domain code', { code: 'EUNKNOWNDOMAIN4' }, 'unknown'],
+    [
+      'a non-numeric domain code',
+      { code: 'ENSCOCOAERRORDOMAIN/secret' },
+      'unknown',
+    ],
+  ])(
+    'logs the name, not a code that may hold a path, of %s',
+    async (_, err, code) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await createSender(
+          recorder().channel,
+          [{ fileId: ids[0], size: 100, read: () => Promise.reject(err) }],
+          { onEnd: () => {} },
+        ).start();
+        expect(warn).toHaveBeenCalledWith('transfer: source read failed', {
+          at: 0,
+          end: 100,
+          code,
+        });
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+
+  /** An error whose `code` getter throws: logging it must not. */
+  const trap = () =>
+    Object.defineProperty(new Error('x'), 'code', {
+      get() {
+        throw new Error('/private/var/secret');
+      },
+    });
+
+  // No Node types in this package: the test runner's process, typed here.
+  type On = (e: 'unhandledRejection', f: () => void) => void;
+  const { process } = globalThis as unknown as {
+    process: { on: On; off: On };
+  };
+
+  /** Receives a 10-byte file whose sink fails to save with `err`. */
+  async function failedSave(err: unknown) {
+    const { sink } = sinkFor();
+    sink.save.mockRejectedValue(err);
+    const onEnd = vi.fn();
+    const { channel, frames } = recorder();
+    const r = createReceiver(channel, offerOf([10]), {
+      open: () => sink,
+      onEnd,
+    });
+    const data = bytes(10);
+    [...chunksOf(ids[0], data)].forEach(c => r.receive(encodeFrame(c)));
+    r.receive(encodeFrame({ kind: 'done', sha256: [hex(data)] }));
+    await vi.waitFor(() => expect(onEnd).toHaveBeenCalled());
+    await new Promise(res => setTimeout(res, 0));
+    expect(onEnd.mock.calls).toEqual([['cancelled']]);
+    expect(frames.at(-1)).toEqual({ kind: 'cancel' });
+  }
+
+  it('a failed save logs its iOS domain code, not its message', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await failedSave(
+        Object.assign(
+          new Error("The file '/private/var/secret' couldn't be moved"),
+          { code: 'ENSCOCOAERRORDOMAIN4' },
+        ),
+      );
+      expect(warn).toHaveBeenCalledWith('transfer: sink save failed', {
+        code: 'ENSCOCOAERRORDOMAIN4',
+      });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(
+        '/private/var/secret',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a failed save whose error name throws on read still cancels', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      await failedSave(
+        Object.defineProperty(new Error('x'), 'name', {
+          get() {
+            throw new Error('/private/var/secret');
+          },
+        }),
+      );
+      expect(warn).toHaveBeenCalledWith('transfer: sink save failed', {
+        code: 'unknown',
+      });
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+      warn.mockRestore();
+    }
+  });
+
+  it('a failed write whose error throws on read still cancels, unsaved', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const { sink } = sinkFor();
+      sink.write.mockRejectedValue(trap());
+      const onEnd = vi.fn();
+      const { channel, frames } = recorder();
+      const r = createReceiver(channel, offerOf([10]), {
+        open: () => sink,
+        onEnd,
+      });
+      const data = bytes(10);
+      [...chunksOf(ids[0], data)].forEach(c => r.receive(encodeFrame(c)));
+      r.receive(encodeFrame({ kind: 'done', sha256: [hex(data)] }));
+      await vi.waitFor(() => expect(onEnd).toHaveBeenCalled());
+      await new Promise(res => setTimeout(res, 0));
+
+      expect(onEnd.mock.calls).toEqual([['cancelled']]);
+      expect(warn).toHaveBeenCalledWith('transfer: sink write failed', {
+        code: 'unknown',
+      });
+      expect(frames.at(-1)).toEqual({ kind: 'cancel' });
+      expect(sink.save).not.toHaveBeenCalled();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+      warn.mockRestore();
+    }
+  });
+
+  it('a failed read whose error throws on read still cancels', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const onEnd = vi.fn();
+      const { channel, frames } = recorder();
+      await createSender(
+        channel,
+        [{ fileId: ids[0], size: 100, read: () => Promise.reject(trap()) }],
+        { onEnd },
+      ).start();
+
+      expect(warn).toHaveBeenCalledWith('transfer: source read failed', {
+        at: 0,
+        end: 100,
+        code: 'unknown',
+      });
+      expect(onEnd.mock.calls).toEqual([['cancelled']]);
+      expect(frames).toEqual([{ kind: 'cancel' }]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('keeps at most 2 MB ahead of a receiver that paces', async () => {

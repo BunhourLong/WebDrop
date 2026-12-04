@@ -121,11 +121,103 @@ export interface Transfer {
   cancel(): void;
 }
 
+// Fixed allowlists: a code or name may hold a path, a PIN or a token.
+const SAFE_CODES = new Set([
+  'EACCES',
+  'EAGAIN',
+  'EBADF',
+  'EBUSY',
+  'ECANCELED',
+  'ECONNRESET',
+  'EDQUOT',
+  'EEXIST',
+  'EFAULT',
+  'EFBIG',
+  'EINTR',
+  'EINVAL',
+  'EIO',
+  'EISDIR',
+  'ELOOP',
+  'EMFILE',
+  'ENAMETOOLONG',
+  'ENFILE',
+  'ENODEV',
+  'ENOENT',
+  'ENOMEM',
+  'ENOSPC',
+  'ENOTDIR',
+  'ENOTSUP',
+  'EOPNOTSUPP',
+  'EPERM',
+  'EPIPE',
+  'ERANGE',
+  'EROFS',
+  'ESTALE',
+  'ETIMEDOUT',
+  'EXDEV',
+  'EUNSPECIFIED',
+  'ERNFS0',
+]);
+// iOS react-native-fs reject:withError: formats E<DOMAIN_UPPERCASE><numericCode>.
+const SAFE_NATIVE_CODE =
+  /^E(?:NSCOCOA|NSPOSIX|NSOSSTATUS)ERRORDOMAIN-?\d{1,5}$/;
+const SAFE_NAMES = new Set([
+  'AbortError',
+  'ConstraintError',
+  'DataError',
+  'DOMException',
+  'Error',
+  'EvalError',
+  'InvalidModificationError',
+  'InvalidStateError',
+  'NetworkError',
+  'NotAllowedError',
+  'NotFoundError',
+  'NotReadableError',
+  'NotSupportedError',
+  'OperationError',
+  'QuotaExceededError',
+  'RangeError',
+  'ReadOnlyError',
+  'ReferenceError',
+  'SecurityError',
+  'SyntaxError',
+  'TimeoutError',
+  'TransactionInactiveError',
+  'TypeError',
+  'UnknownError',
+  'URIError',
+]);
+
+/** An error's code or name, if allowlisted: never its message. Never throws. */
+function errCode(err: unknown): string {
+  try {
+    if (err && typeof err === 'object') {
+      const { code } = err as { code?: unknown };
+      if (
+        typeof code === 'string' &&
+        (SAFE_CODES.has(code) || SAFE_NATIVE_CODE.test(code))
+      ) {
+        return code;
+      }
+      const { name } = err as { name?: unknown };
+      if (typeof name === 'string' && SAFE_NAMES.has(name)) return name;
+    }
+    return 'unknown';
+  } catch {
+    return 'unknown'; // a throwing getter
+  }
+}
+
 function endpoint(channel: Channel, events: TransferEvents) {
   let ended = false;
+  let cancelling = false; // ours: the cancel frame must reach the other side
   return {
     get ended() {
       return ended;
+    },
+    get cancelling() {
+      return cancelling;
     },
     post: (frame: Frame) => channel.send(encodeFrame(frame)),
     end(outcome: TransferOutcome) {
@@ -135,6 +227,7 @@ function endpoint(channel: Channel, events: TransferEvents) {
     },
     cancel() {
       if (ended) return;
+      cancelling = true;
       try {
         channel.send(encodeFrame({ kind: 'cancel' }));
       } catch {
@@ -151,7 +244,12 @@ export function createSender(
   events: TransferEvents,
   /** A phone's native send buffer under-reports: bound what runs ahead of the receiver ourselves. */
   paceSend = false,
-): Transfer & { start(): Promise<void> } {
+): Transfer & {
+  start(): Promise<void>;
+  /** Stops the running loop; a stale read in it can't end the transfer. */
+  pause(): void;
+  readonly cancelling: boolean;
+} {
   const self = endpoint(channel, {
     onEnd(outcome) {
       pause();
@@ -194,14 +292,18 @@ export function createSender(
         const size = sizeOf(source);
         const totalChunks = Math.ceil(size / CHUNK_SIZE);
         const from =
-          f !== file ? 0 : prehashed ? chunk : chunk - (chunk % CHECKPOINT_CHUNKS);
+          f !== file
+            ? 0
+            : prehashed
+            ? chunk
+            : chunk - (chunk % CHECKPOINT_CHUNKS);
         // Hashed while streaming (unless given): ~1 MB/s without a JIT
         // (Hermes), so hashing up front would freeze the app.
         const hash = prehashed
           ? undefined
           : from
-            ? checkpoints[f][from / CHECKPOINT_CHUNKS].clone()
-            : sha256.create();
+          ? checkpoints[f][from / CHECKPOINT_CHUNKS].clone()
+          : sha256.create();
         let block = new ArrayBuffer(0);
         let blockStart = 0;
         for (let index = from; index < totalChunks; index++) {
@@ -219,15 +321,31 @@ export function createSender(
                 'data' in source
                   ? source.data.slice(at, end)
                   : await source.read(at, end);
-            } catch {
+            } catch (err) {
+              console.warn('transfer: source read failed', {
+                at,
+                end,
+                code: errCode(err),
+              });
               block = new ArrayBuffer(0);
             }
             if (stale()) return;
             // Gone or changed since it was offered: nothing good can follow.
-            if (block.byteLength !== end - at) return self.cancel();
+            if (block.byteLength !== end - at) {
+              console.warn('transfer: short source read', {
+                at,
+                end,
+                got: block.byteLength,
+                expected: end - at,
+              });
+              return self.cancel();
+            }
             blockStart = at;
           }
-          const data = block.slice(at - blockStart, at - blockStart + CHUNK_SIZE);
+          const data = block.slice(
+            at - blockStart,
+            at - blockStart + CHUNK_SIZE,
+          );
           const sent = offsets[f] + at + data.byteLength;
           while (!stale() && sent - acknowledged > window) {
             await new Promise<void>(resolve => (onCredit = resolve));
@@ -243,7 +361,13 @@ export function createSender(
             }
             hash.update(new Uint8Array(data));
           }
-          self.post({ kind: 'chunk', fileId: source.fileId, index, totalChunks, data });
+          self.post({
+            kind: 'chunk',
+            fileId: source.fileId,
+            index,
+            totalChunks,
+            data,
+          });
         }
         if (hash) digests[f] = bytesToHex(hash.digest());
       }
@@ -257,8 +381,14 @@ export function createSender(
 
   /** Only a point already sent: the frame comes from the other device. */
   function canResume(file: number, chunk: number) {
-    if (file > files.length || (!prehashed && file > digests.length)) {
-      return false;
+    if (file > files.length) return false;
+    if (!prehashed && file > digests.length) {
+      // Only empty files unhashed before it (the receiver skips them):
+      // the stream starts at the first of those, so each gets its digest.
+      return (
+        chunk === 0 &&
+        files.slice(digests.length, file).every(f => sizeOf(f) === 0)
+      );
     }
     if (file === files.length) return chunk === 0;
     const total = Math.ceil(sizeOf(files[file]) / CHUNK_SIZE);
@@ -277,10 +407,16 @@ export function createSender(
       if (frame?.kind === 'resume') {
         // Not the receiver we streamed to (a spoof, or it reloaded and lost
         // its chunks): end rather than sit on an open channel.
-        if (token && frame.token !== token) return self.cancel();
+        if (token && frame.token !== token) {
+          console.warn('transfer: resume token mismatch');
+          return self.cancel();
+        }
         if (canResume(frame.file, frame.chunk)) {
           token = frame.token;
-          void stream(frame.file, frame.chunk);
+          void stream(
+            prehashed ? frame.file : Math.min(frame.file, digests.length),
+            frame.chunk,
+          );
         }
       } else if (frame?.kind === 'progress') {
         const { percent, speed, secondsLeft } = frame;
@@ -295,10 +431,16 @@ export function createSender(
         events.onProgress?.({ percent, speed, secondsLeft });
       } else if (frame?.kind === 'paced-receive') window = PACED_WINDOW;
       else if (frame?.kind === 'done') self.end('done');
-      else if (frame?.kind === 'cancel') self.end('cancelled');
-      else if (frame?.kind === 'error') self.end(frame.code);
+      else if (frame?.kind === 'cancel') {
+        console.warn('transfer: remote cancel');
+        self.end('cancelled');
+      } else if (frame?.kind === 'error') self.end(frame.code);
     },
     cancel: () => self.cancel(),
+    pause,
+    get cancelling() {
+      return self.cancelling;
+    },
   };
 }
 
@@ -306,15 +448,43 @@ export function createReceiver(
   channel: Channel,
   offer: TransferOffer,
   events: ReceiverEvents,
-): Transfer & { resume(): void } {
+): Transfer & {
+  resume(): void;
+  /** Drops what isn't saved; for an end the engine doesn't see (once). */
+  stop(): void;
+  readonly cancelling: boolean;
+} {
   let saved = false;
+  let stopped = false; // ended, or stopped by the controller: no more work
+  let discarded = false;
+  let sinkBusy = 0; // sink calls in flight: discard only once they settle
   const self = endpoint(channel, {
     onEnd(outcome) {
-      clearTimeout(pendingSample);
-      if (!saved) for (const e of entries) e.sink?.discard();
+      stop();
       events.onEnd(outcome);
     },
   });
+  function discardOnce() {
+    if (discarded || saved || sinkBusy > 0) return;
+    discarded = true;
+    for (const e of entries) e.sink?.discard();
+  }
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(pendingSample);
+    pendingSample = undefined;
+    discardOnce();
+  }
+  async function withSink<T>(run: () => Promise<T>): Promise<T> {
+    sinkBusy++;
+    try {
+      return await run();
+    } finally {
+      sinkBusy--;
+      if (stopped) discardOnce();
+    }
+  }
   const open = 'open' in events ? events.open : undefined;
   // Each file's chunks arrive in order (the channel and relay are ordered):
   // the next one expected is `count`. Streamed to a sink, or kept in memory.
@@ -346,6 +516,7 @@ export function createReceiver(
 
   // DESIGN §2.2: the first sample is the baseline, v̂₁ = v₁, then EWMA.
   function sample(now: number) {
+    if (stopped) return;
     clearTimeout(pendingSample);
     pendingSample = undefined;
     const v = (received - prevBytes) / ((now - prevT) / 1000);
@@ -368,7 +539,7 @@ export function createReceiver(
   }
 
   function took(bytes: number) {
-    if (self.ended) return;
+    if (stopped) return;
     received += bytes;
     const now = Date.now();
     if (samples === 0 || now - prevT >= SAMPLE_MS) sample(now);
@@ -391,30 +562,32 @@ export function createReceiver(
   }
 
   async function finish(digests: string[]) {
-    if (finishing) return;
+    if (finishing || stopped) return;
     finishing = true;
     // Awaits only when streaming: in memory, this all runs synchronously.
     if (writing) await writing.catch(() => {});
+    if (stopped) return;
     for (const [i, e] of entries.entries()) {
       const whole = e.count === totalOf(e) && e.bytes === e.file.size;
       const digest = !whole
         ? ''
         : e.hash
-          ? bytesToHex(e.hash.digest())
-          : await e.sink!.sha256!().catch(() => '');
-      if (self.ended) return; // cancelled or lost meanwhile
+        ? bytesToHex(e.hash.digest())
+        : await withSink(() => e.sink!.sha256!()).catch(() => '');
+      if (stopped) return; // cancelled or lost meanwhile
       if (digest !== digests[i]) return fail('HASH_MISMATCH');
     }
     events.onHashes?.(digests);
     for (const e of entries) {
+      if (stopped) return; // cancelled from onHashes or onFile
       if (e.sink) {
         try {
-          await e.sink.save();
-        } catch {
-          if (!self.ended) self.cancel(); // couldn't save: nothing kept
+          await withSink(() => e.sink!.save());
+        } catch (err) {
+          console.warn('transfer: sink save failed', { code: errCode(err) });
+          if (!stopped) self.cancel(); // couldn't save: nothing kept
           return;
         }
-        if (self.ended) return;
       } else if ('onFile' in events) {
         const out = new Uint8Array(e.bytes);
         e.chunks.reduce(
@@ -425,15 +598,20 @@ export function createReceiver(
         events.onFile(e.file, out.buffer);
       }
     }
+    if (stopped) return;
     saved = true;
     // End first: the sender closes the channel as soon as it reads `done`.
     self.end('done');
-    self.post({ kind: 'done', sha256: [] });
+    try {
+      self.post({ kind: 'done', sha256: [] });
+    } catch {
+      // Channel gone: the sender's re-offer is answered `done` (controller).
+    }
   }
 
   return {
     receive(data) {
-      if (self.ended) return;
+      if (stopped) return;
       const frame = decodeFrame(data);
       if (frame?.kind === 'chunk') {
         const e = byId.get(frame.fileId);
@@ -456,18 +634,23 @@ export function createReceiver(
         }
         const chunk = frame.data;
         writing = (writing ?? Promise.resolve())
-          .then(() => (self.ended ? undefined : sink.write(chunk)))
+          .then(() => (stopped ? undefined : withSink(() => sink.write(chunk))))
           .then(() => took(chunk.byteLength));
         // A failed write (disk full) loses the file: stop, don't send on.
-        writing.catch(() => {
-          if (!self.ended) self.cancel();
+        writing.catch(err => {
+          if (stopped) return; // queued writes after it fail the same way
+          console.warn('transfer: sink write failed', { code: errCode(err) });
+          self.cancel();
         });
       } else if (frame?.kind === 'done') void finish(frame.sha256);
-      else if (frame?.kind === 'cancel') self.end('cancelled');
+      else if (frame?.kind === 'cancel') {
+        console.warn('transfer: remote cancel');
+        self.end('cancelled');
+      }
     },
     /** On a new channel: tells the sender the first chunk still missing. */
     resume() {
-      if (self.ended) return;
+      if (stopped) return;
       const file = entries.findIndex(e => e.count < totalOf(e));
       clearTimeout(pendingSample);
       pendingSample = undefined;
@@ -483,6 +666,12 @@ export function createReceiver(
         // Closed again already; the channel's close interrupts it.
       }
     },
-    cancel: () => self.cancel(),
+    cancel: () => {
+      if (!stopped) self.cancel();
+    },
+    stop,
+    get cancelling() {
+      return self.cancelling;
+    },
   };
 }
