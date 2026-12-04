@@ -26,7 +26,7 @@ const iceDiagnostic =
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const children = [];
-const sockets = [];
+const pipes = [];
 let scratch;
 let failure;
 let offline = false;
@@ -85,12 +85,13 @@ function freePort() {
 function start(label, binary, args, options) {
   check();
   // A process group includes subprocesses spawned by tsx and Chromium.
-  const child = spawn(binary, args, { ...options, detached: true, stdio: 'ignore' });
+  const child = spawn(binary, args, { stdio: 'ignore', ...options, detached: true });
   children.push(child);
   child.once('error', () => fail(`${label} could not start. Check the executable and local dependencies.`));
   child.once('exit', () => {
     if (!cleanupPromise) fail(`${label} exited early. Check its local configuration.`);
   });
+  return child;
 }
 
 function signalGroup(child, signal) {
@@ -104,7 +105,7 @@ function signalGroup(child, signal) {
 
 function cleanup() {
   cleanupPromise ??= (async () => {
-    for (const socket of sockets) socket.close();
+    for (const pipe of pipes) pipe.destroy();
     for (const child of children) {
       try {
         signalGroup(child, 'SIGTERM');
@@ -138,24 +139,37 @@ async function get(url) {
   }
 }
 
-async function connect(label, url) {
-  check();
-  const socket = new WebSocket(url);
-  sockets.push(socket);
+function connect(label, input, output) {
+  pipes.push(input, output);
   let id = 0;
   const pending = new Map();
   const handlers = new Map();
-  socket.addEventListener('message', ({ data }) => {
-    const message = JSON.parse(data);
-    if (message.id) pending.get(message.id)?.(message);
-    else handlers.get(message.method)?.(message.params);
-  });
-  socket.addEventListener('error', () => fail(`${label} CDP connection failed.`));
-  socket.addEventListener('close', () => {
-    if (!cleanupPromise) fail(`${label} CDP connection closed early.`);
+  function disconnect(message) {
+    if (!cleanupPromise) fail(message);
     for (const settle of pending.values()) settle({});
+  }
+  for (const pipe of [input, output]) {
+    pipe.on('error', () => disconnect(`${label} CDP pipe failed.`));
+    pipe.once('close', () => disconnect(`${label} CDP pipe closed early.`));
+  }
+
+  let buffered = Buffer.alloc(0);
+  output.on('data', chunk => {
+    buffered = buffered.length ? Buffer.concat([buffered, chunk]) : chunk;
+    let delimiter;
+    while ((delimiter = buffered.indexOf(0)) !== -1) {
+      const frame = buffered.subarray(0, delimiter);
+      buffered = buffered.subarray(delimiter + 1);
+      try {
+        const message = JSON.parse(frame.toString('utf8'));
+        if (message.id) pending.get(message.id)?.(message);
+        else handlers.get(message.method)?.(message.params);
+      } catch {
+        disconnect(`${label} CDP message could not be processed.`);
+        return;
+      }
+    }
   });
-  await waitFor(`${label} CDP connection did not open.`, () => socket.readyState === WebSocket.OPEN);
 
   return {
     on: (event, handler) => handlers.set(event, handler),
@@ -172,7 +186,7 @@ async function connect(label, url) {
         }
         pending.set(requestId, settle);
         try {
-          socket.send(JSON.stringify({ id: requestId, method, params, sessionId }));
+          input.write(JSON.stringify({ id: requestId, method, params, sessionId }) + '\0', 'utf8');
         } catch {
           settle({});
         }
@@ -193,7 +207,7 @@ const transferWarnings = [
 
 async function openBrowser(binary, label, origin, downloadPath) {
   const profile = join(scratch, label);
-  start(label, binary, [
+  const child = start(label, binary, [
     '--headless=new',
     '--no-first-run',
     '--no-default-browser-check',
@@ -201,17 +215,10 @@ async function openBrowser(binary, label, origin, downloadPath) {
     '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding',
     `--user-data-dir=${profile}`,
-    '--remote-debugging-port=0',
+    '--remote-debugging-pipe',
     'about:blank',
-  ]);
-  const activePort = join(profile, 'DevToolsActivePort');
-  const port = await waitFor(`${label} CDP port did not open.`, () =>
-    existsSync(activePort) && Number(readFileSync(activePort, 'utf8').split('\n')[0]),
-  );
-  const url = await waitFor(`${label} CDP endpoint is unavailable.`, async () =>
-    (await (await get(`http://127.0.0.1:${port}/json/version`))?.json())?.webSocketDebuggerUrl,
-  );
-  const cdp = await connect(label, url);
+  ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const cdp = connect(label, child.stdio[3], child.stdio[4]);
   const { targetId } = await waitFor(`${label} did not open a browser tab.`, async () =>
     (await cdp.call('Target.getTargets')).targetInfos.find(target => target.type === 'page'),
   );
