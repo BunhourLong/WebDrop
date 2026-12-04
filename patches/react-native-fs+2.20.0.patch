@@ -1,7 +1,58 @@
 diff --git a/node_modules/react-native-fs/RNFSManager.m b/node_modules/react-native-fs/RNFSManager.m
+index 5ddd941..b949a70 100755
 --- a/node_modules/react-native-fs/RNFSManager.m
 +++ b/node_modules/react-native-fs/RNFSManager.m
-@@ -294,8 +294,8 @@
+@@ -154,23 +154,35 @@ + (BOOL)requiresMainQueueSetup
+     }
+   }
+ 
+-  @try {
+-    NSFileHandle *fH = [NSFileHandle fileHandleForUpdatingAtPath:filepath];
++  // Close the handle on every path, and resolve only once it is closed.
++  NSFileHandle *fH = nil;
++  BOOL closeFailed = NO;
++  NSError *closeError = nil;
++  @autoreleasepool {
++    @try {
++      fH = [NSFileHandle fileHandleForUpdatingAtPath:filepath];
++      if (fH == nil) {
++        return reject(@"EACCES", [NSString stringWithFormat:@"EACCES: could not open file for appending '%@'", filepath], nil);
++      }
+ 
+-    [fH seekToEndOfFile];
+-    [fH writeData:data];
++      [fH seekToEndOfFile];
++      [fH writeData:data];
++    } @catch (NSException *exception) {
++      return reject(@"EIO", [NSString stringWithFormat:@"EIO: error appending to file '%@': %@", filepath, exception.reason], nil);
++    } @finally {
++      // closeAndReturnError: never throws, unlike closeFile, so @finally can't crash.
++      if (fH != nil && ![fH closeAndReturnError:&closeError]) {
++        closeFailed = YES;
++      }
++    }
++  }
+ 
+-    return resolve(nil);
+-  } @catch (NSException *exception) {
+-    NSMutableDictionary * info = [NSMutableDictionary dictionary];
+-    [info setValue:exception.name forKey:@"ExceptionName"];
+-    [info setValue:exception.reason forKey:@"ExceptionReason"];
+-    [info setValue:exception.callStackReturnAddresses forKey:@"ExceptionCallStackReturnAddresses"];
+-    [info setValue:exception.callStackSymbols forKey:@"ExceptionCallStackSymbols"];
+-    [info setValue:exception.userInfo forKey:@"ExceptionUserInfo"];
+-    NSError *err = [NSError errorWithDomain:@"RNFS" code:0 userInfo:info];
+-    return [self reject:reject withError:err];
++  // Early returns above already settled; a failed close may lose buffered data.
++  if (closeFailed) {
++    return reject(@"EIO", [NSString stringWithFormat:@"EIO: error closing file '%@': %@", filepath, closeError.localizedDescription ?: @"unknown error"], closeError);
+   }
++
++  resolve(nil);
+ }
+ 
+ RCT_EXPORT_METHOD(write:(NSString *)filepath
+@@ -294,8 +306,8 @@ + (BOOL)requiresMainQueueSetup
  }
  
  RCT_EXPORT_METHOD(read:(NSString *)filepath
@@ -12,28 +63,67 @@ diff --git a/node_modules/react-native-fs/RNFSManager.m b/node_modules/react-nat
                    resolver:(RCTPromiseResolveBlock)resolve
                    rejecter:(RCTPromiseRejectBlock)reject)
  {
-@@ -324,16 +324,16 @@
+@@ -317,24 +329,45 @@ + (BOOL)requiresMainQueueSetup
+         return reject(@"EISDIR", @"EISDIR: illegal operation on a directory, read", nil);
      }
  
-     // Seek to the position if there is one.
--    [file seekToFileOffset: (int)position];
-+    [file seekToFileOffset: (unsigned long long)position];
+-    // Open the file handler.
+-    NSFileHandle *file = [NSFileHandle fileHandleForReadingAtPath:filepath];
+-    if (file == nil) {
+-        return reject(@"EISDIR", @"EISDIR: Could not open file for reading", nil);
++    // Close the handle on every path, and resolve only once it is closed.
++    NSFileHandle *file = nil;
++    NSString *base64Content = nil;
++    BOOL closeFailed = NO;
++    NSError *closeError = nil;
++    @autoreleasepool {
++        @try {
++            // Open the file handler.
++            file = [NSFileHandle fileHandleForReadingAtPath:filepath];
++            if (file == nil) {
++                return reject(@"EISDIR", @"EISDIR: Could not open file for reading", nil);
++            }
++
++            // Seek to the position if there is one.
++            [file seekToFileOffset: (unsigned long long)position];
++
++            NSData *content;
++            if (length > 0) {
++                content = [file readDataOfLength: (NSUInteger)length];
++            } else {
++                content = [file readDataToEndOfFile];
++            }
++
++            base64Content = [content base64EncodedStringWithOptions:0];
++        } @catch (NSException *exception) {
++            return reject(@"EIO", [NSString stringWithFormat:@"EIO: error reading file '%@': %@", filepath, exception.reason], nil);
++        } @finally {
++            // closeAndReturnError: never throws, unlike closeFile, so @finally can't crash.
++            if (file != nil && ![file closeAndReturnError:&closeError]) {
++                closeFailed = YES;
++            }
++        }
+     }
  
-     NSData *content;
+-    // Seek to the position if there is one.
+-    [file seekToFileOffset: (int)position];
+-
+-    NSData *content;
 -    if ((int)length > 0) {
 -        content = [file readDataOfLength: (int)length];
-+    if (length > 0) {
-+        content = [file readDataOfLength: (NSUInteger)length];
-     } else {
-         content = [file readDataToEndOfFile];
+-    } else {
+-        content = [file readDataToEndOfFile];
++    // Early returns above already settled.
++    if (closeFailed) {
++        return reject(@"EIO", [NSString stringWithFormat:@"EIO: error closing file '%@': %@", filepath, closeError.localizedDescription ?: @"unknown error"], closeError);
      }
  
 -    NSString *base64Content = [content base64EncodedStringWithOptions:NSDataBase64EncodingEndLineWithLineFeed];
-+    NSString *base64Content = [content base64EncodedStringWithOptions:0];
- 
+-
      resolve(base64Content);
  }
-@@ -361,7 +361,7 @@
+ 
+@@ -361,7 +394,7 @@ + (BOOL)requiresMainQueueSetup
      return reject(@"EISDIR", @"EISDIR: illegal operation on a directory, read", nil);
    }
  
@@ -48,7 +138,7 @@ index 351ac06..302ba81 100755
 +++ b/node_modules/react-native-fs/android/src/main/java/com/rnfs/RNFSManager.java
 @@ -234,20 +234,38 @@ public class RNFSManager extends ReactContextBaseJavaModule {
    }
-
+ 
    @ReactMethod
 -  public void read(String filepath, int length, int position, Promise promise) {
 -    try {
@@ -71,7 +161,7 @@ index 351ac06..302ba81 100755
 +        }
 +        remaining -= skipped;
 +      }
-
+ 
 -      String base64Content = Base64.encodeToString(buffer, 0, bytesRead, Base64.NO_WRAP);
 +      int bytesRead = 0;
 +      while (remaining <= 0 && bytesRead < buffer.length) {
@@ -81,7 +171,7 @@ index 351ac06..302ba81 100755
 +        }
 +        bytesRead += count;
 +      }
-
+ 
 -      promise.resolve(base64Content);
 +      base64Content = Base64.encodeToString(buffer, 0, bytesRead, Base64.NO_WRAP);
      } catch (Exception ex) {
@@ -91,5 +181,5 @@ index 351ac06..302ba81 100755
      }
 +    promise.resolve(base64Content);
    }
-
+ 
    @ReactMethod
