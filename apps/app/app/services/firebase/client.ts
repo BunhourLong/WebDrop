@@ -10,9 +10,13 @@
  *
  * Never ship a service-account (Admin SDK) key in the app.
  */
+import { Platform } from 'react-native';
+import { appleAuth } from '@invertase/react-native-apple-authentication';
 import { getApps } from '@react-native-firebase/app';
 import {
   EmailAuthProvider,
+  GoogleAuthProvider,
+  OAuthProvider,
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   deleteUser,
@@ -21,6 +25,7 @@ import {
   onAuthStateChanged,
   reauthenticateWithCredential,
   signInAnonymously,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signOut,
   type User,
@@ -49,7 +54,12 @@ import {
   type FieldValue,
   type QueryConstraint,
 } from '@react-native-firebase/firestore';
-import type { AuthPort, AuthUser, FirestorePort } from '@webdrop/client';
+import {
+  errorCode,
+  type AuthPort,
+  type AuthUser,
+  type FirestorePort,
+} from '@webdrop/client';
 import type { TimestampAdapter } from '@webdrop/shared/firestore';
 
 export const nativeTimestamps: TimestampAdapter<Timestamp, FieldValue> = {
@@ -82,9 +92,9 @@ const toAuthUser = (u: User | null): AuthUser | null =>
       }
     : null;
 
-/** Until the native Google/Apple SDKs are wired, keep the build honest. */
-const notConfigured = (provider: string) =>
-  Promise.reject(new Error(`${provider} sign-in is not configured on native`));
+/** A code AUTH_ERRORS in packages/client maps to a SessionError. */
+const authError = (code: string, message: string) =>
+  Object.assign(new Error(message), { code });
 
 /** Null when google-services.json wasn't bundled (no default Firebase app). */
 export function createNativeFirebase({
@@ -192,6 +202,117 @@ export function createNativeFirebase({
     return auth.currentUser;
   };
 
+  let googleSdk: typeof import('react-native-nitro-google-signin') | undefined;
+  let googleConfigured = false;
+  const loadGoogle = () => {
+    if (!googleSdk) {
+      // Nitro needs the native module at import time; load it lazily so a
+      // guest-only install and non-Google tests never touch it.
+      googleSdk = require('react-native-nitro-google-signin');
+    }
+    return googleSdk!;
+  };
+
+  async function googleIdToken(): Promise<string> {
+    const sdk = loadGoogle();
+    if (!googleConfigured) {
+      try {
+        sdk.GoogleOneTapSignIn.configure({ webClientId: 'autoDetect' });
+        googleConfigured = true;
+      } catch {
+        throw authError(
+          'auth/google-configuration',
+          'Google Sign-In is not configured for this build.',
+        );
+      }
+    }
+    try {
+      if (Platform.OS === 'android') {
+        await sdk.GoogleOneTapSignIn.checkPlayServices();
+      }
+      let response = await sdk.GoogleOneTapSignIn.signIn();
+      if (sdk.isNoSavedCredentialFoundResponse(response)) {
+        response = await sdk.GoogleOneTapSignIn.createAccount();
+      }
+      if (sdk.isNoSavedCredentialFoundResponse(response)) {
+        response = await sdk.GoogleOneTapSignIn.presentExplicitSignIn();
+      }
+      if (sdk.isCancelledResponse(response)) {
+        throw authError('auth/cancelled', 'Sign-in was cancelled.');
+      }
+      const idToken = sdk.isSuccessResponse(response)
+        ? response.data.idToken
+        : '';
+      if (!idToken) {
+        throw authError(
+          'auth/missing-id-token',
+          'Google sign-in did not return an ID token.',
+        );
+      }
+      return idToken;
+    } catch (err) {
+      if (sdk.isErrorWithCode(err)) {
+        if (err.code === sdk.statusCodes.SIGN_IN_CANCELLED) {
+          throw authError('auth/cancelled', 'Sign-in was cancelled.');
+        }
+        if (err.code === sdk.statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+          throw authError(
+            'auth/play-services-unavailable',
+            'Google Play Services is unavailable.',
+          );
+        }
+        if (err.code === sdk.statusCodes.DEVELOPER_ERROR) {
+          throw authError(
+            'auth/google-configuration',
+            'Google Sign-In is not configured for this build.',
+          );
+        }
+      }
+      throw err;
+    }
+  }
+
+  const googleCredential = async () =>
+    GoogleAuthProvider.credential(await googleIdToken());
+
+  async function appleCredential() {
+    if (Platform.OS !== 'ios') {
+      throw authError(
+        'auth/apple-unavailable',
+        'Sign in with Apple is only available on iOS.',
+      );
+    }
+    const { identityToken, nonce, fullName } = await appleAuth
+      .performRequest({
+        requestedOperation: appleAuth.Operation.LOGIN,
+        requestedScopes: [appleAuth.Scope.FULL_NAME, appleAuth.Scope.EMAIL],
+      })
+      .catch(err => {
+        if (errorCode(err) === appleAuth.Error.CANCELED) {
+          throw authError('auth/cancelled', 'Sign-in was cancelled.');
+        }
+        throw err;
+      });
+    if (!identityToken) {
+      throw authError(
+        'auth/missing-id-token',
+        'Apple sign-in did not return an ID token.',
+      );
+    }
+    const name =
+      fullName && (fullName.givenName || fullName.familyName)
+        ? {
+            ...(fullName.givenName ? { givenName: fullName.givenName } : {}),
+            ...(fullName.familyName ? { familyName: fullName.familyName } : {}),
+          }
+        : undefined;
+    return new OAuthProvider('apple.com').credential({
+      idToken: identityToken,
+      rawNonce: nonce,
+      ...(name ? { fullName: name } : {}),
+    });
+  }
+
   let restored: Promise<void> | undefined;
   const authPort: AuthPort = {
     ready: () =>
@@ -230,11 +351,46 @@ export function createNativeFirebase({
       );
       return toAuthUser(user)!;
     },
-    linkWithGoogle: () => notConfigured('Google'),
-    linkWithApple: () => notConfigured('Apple'),
-    signInWithGoogle: () => notConfigured('Google'),
-    signInWithApple: () => notConfigured('Apple'),
-    signOut: () => signOut(auth),
+    async linkWithGoogle() {
+      const { user } = await linkWithCredential(
+        signedIn(),
+        await googleCredential(),
+      );
+      return toAuthUser(user)!;
+    },
+    async linkWithApple() {
+      const { user } = await linkWithCredential(
+        signedIn(),
+        await appleCredential(),
+      );
+      return toAuthUser(user)!;
+    },
+    async signInWithGoogle() {
+      const { user } = await signInWithCredential(
+        auth,
+        await googleCredential(),
+      );
+      return toAuthUser(user)!;
+    },
+    async signInWithApple() {
+      const { user } = await signInWithCredential(
+        auth,
+        await appleCredential(),
+      );
+      return toAuthUser(user)!;
+    },
+    async signOut() {
+      await signOut(auth);
+      try {
+        await loadGoogle().GoogleOneTapSignIn.signOut();
+      } catch (err) {
+        // Best effort; log only the code, never the SDK error's fields.
+        console.warn(
+          '[auth] Google sign-out failed',
+          errorCode(err) ?? 'unknown',
+        );
+      }
+    },
     async reauthenticate(password) {
       const user = signedIn();
       await reauthenticateWithCredential(

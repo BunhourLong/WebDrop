@@ -22,6 +22,7 @@ export type SessionErrorCode =
   | 'offline'
   | 'too-many-requests'
   | 'not-signed-in'
+  | 'cancelled'
   | 'unknown';
 
 /** A failure with a message fit to show as is. */
@@ -97,6 +98,23 @@ const AUTH_ERRORS: Record<string, [SessionErrorCode, string]> = {
   'auth/credential-already-in-use': [
     'email-in-use',
     'That account is already linked to another WebDrop account.',
+  ],
+  'auth/cancelled': ['cancelled', 'Sign-in was cancelled.'],
+  'auth/missing-id-token': [
+    'unknown',
+    "Sign-in didn't return an ID token. Try again.",
+  ],
+  'auth/play-services-unavailable': [
+    'unknown',
+    'Google Play Services is missing or out of date. Update it and try again.',
+  ],
+  'auth/google-configuration': [
+    'unknown',
+    "Google Sign-In isn't set up correctly for this app.",
+  ],
+  'auth/apple-unavailable': [
+    'unknown',
+    'Sign in with Apple is only available on iOS.',
   ],
 };
 

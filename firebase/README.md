@@ -217,24 +217,39 @@ Google account.
    `webdrop-dev` and `webdrop-prod`, on the **Spark** plan (no billing).
 2. In each: **Build > Firestore Database > Create database**, Standard edition,
    location **`asia-southeast1`** (permanent), production mode.
-3. **Build > Authentication > Sign-in method**: enable **Anonymous** (every device signs in this way, D16) and **Email/Password**.
+3. **Build > Authentication > Sign-in method**: enable **Anonymous** (every device signs in this way, D16), **Email/Password**, **Google** and **Apple**.
 4. Register the **web app** (Project settings > Add app > Web) and copy its
    config into `apps/web/.env` (see `apps/web/.env.example`).
-5. Register the **Android app** with package name **`com.webdrop`**, download
-   `google-services.json` into `apps/app/android/app/` (gitignored), and
-   rebuild (`npm run android`).
-6. `npx firebase login`.
-7. Replace the placeholder ids in `.firebaserc` (`webdrop-dev`,
+5. Register the **Android app** with package name **`com.webdrop`**. Add its
+   debug (and release) SHA-1 under **Project settings > Your apps > Android**,
+   and after enabling **Google** re-download `google-services.json` into
+   `apps/app/android/app/` (gitignored) so it contains the web and Android
+   OAuth clients; rebuild (`npm run android`).
+6. Register the **iOS app** with bundle ID **`com.bunhourlong.webdrop`**. After
+   enabling **Google**, re-download `GoogleService-Info.plist` into
+   `apps/app/ios/WebDrop/` (gitignored). It must contain `CLIENT_ID` and
+   `REVERSED_CLIENT_ID`; add `WEB_CLIENT_ID` with the Web OAuth client ID if
+   the plist lacks it (the app configures `webClientId: 'autoDetect'`, which
+   reads that key on iOS). Add the plist's `REVERSED_CLIENT_ID` value as a
+   `CFBundleURLSchemes` entry under `CFBundleURLTypes` in
+   `apps/app/ios/WebDrop/Info.plist`, then run `cd apps/app/ios && pod install`.
+7. **Apple Developer**: enable **Sign In with Apple** for the App ID
+   `com.bunhourlong.webdrop` and include it in the provisioning profile. The
+   entitlement is in `apps/app/ios/WebDrop/WebDrop.entitlements` (wired via
+   `CODE_SIGN_ENTITLEMENTS`). In Firebase **Authentication > Sign-in method >
+   Apple**, enable the provider and complete the team/key setup it asks for.
+8. `npx firebase login`.
+9. Replace the placeholder ids in `.firebaserc` (`webdrop-dev`,
    `webdrop-prod`) with the real project ids from Project settings.
-8. `npm run firebase:deploy:dev`. Check **Firestore > Rules** starts with
-   `// GENERATED` and **Indexes > Single field** lists the `transfers.files`
-   exemption.
+10. `npm run firebase:deploy:dev`. Check **Firestore > Rules** starts with
+    `// GENERATED` and **Indexes > Single field** lists the `transfers.files`
+    exemption.
 
 ## Manual device checklist (Android)
 
-Not covered by automated tests (they mock the native modules). The sign-in
-items need the account screens, which aren't built yet (see Known
-limitations).
+Not covered by automated tests (they mock the native modules). The Google
+sign-in items need the provider setup above, a rebuilt native app, and the
+account screens (task 03).
 
 - [ ] With `google-services.json`: `npm run android` builds and the app starts.
 - [ ] Without it: the app builds and runs as a guest.
@@ -248,6 +263,33 @@ limitations).
       are gone.
 - [ ] `USE_FIREBASE_EMULATORS: true` on the Android emulator: data shows in
       the emulator UI.
+- [ ] Sign in with Google as a guest: the uid stays the same (the anonymous
+      account is linked), `users/{uid}` keeps its data, and local trusted
+      pairs survive.
+- [ ] Cancel the Google account picker: no error banner; the device stays a
+      guest.
+- [ ] Sign out, then sign in with Google again: the account picker appears.
+- [ ] From a non-guest session, sign in with a different Google account: the
+      session switches to that account.
+- [ ] On an emulator without Google Play Services: Google sign-in shows the
+      "missing or out of date" message instead of crashing.
+
+## Manual device checklist (iOS)
+
+Needs a signed build whose provisioning profile includes the Sign in with
+Apple capability, plus the plist and URL scheme from the manual setup
+checklist. The sign-in items also need the account screens (task 03).
+
+- [ ] With `GoogleService-Info.plist` and `pod install`: `npm run ios` builds
+      and the app starts.
+- [ ] Sign in with Google as a guest: the uid stays the same, and local
+      trusted pairs survive.
+- [ ] Sign in with Apple as a guest: the uid stays the same, and local trusted
+      pairs survive.
+- [ ] Cancel either provider sheet: no error banner; the device stays a guest.
+- [ ] Sign out, then sign in with Google again: the account picker appears.
+- [ ] From a non-guest session, sign in with a different Google or Apple
+      account: the session switches to that account.
 
 ## Known limitations
 
@@ -269,12 +311,16 @@ limitations).
   (≈280 kB gzipped), and the SDK is loaded even when no config is set.
   Loading it only when configured is a possible later optimisation.
 - **No account UI yet.** `SessionManager` (sign up, sign in, sign out,
-  delete account) is ready but no screen calls it, so for now only a
+  delete account) and the native `AuthPort` (including Google and Apple
+  sign-in) are ready but no screen calls them yet, so for now only a
   restored session or the tests exercise the cloud path.
 - **iOS:** put `GoogleService-Info.plist` (gitignored) in
   `apps/app/ios/WebDrop/`, then `pod install`. A build phase copies it into the
   app when present; without it `FirebaseApp.configure()` is skipped and the
-  app runs as a guest, like Android without `google-services.json`. The
+  app runs as a guest, like Android without `google-services.json`. Google
+  Sign-In also needs `REVERSED_CLIENT_ID` as a URL scheme in `Info.plist` and
+  `WEB_CLIENT_ID` in the plist (see Manual setup checklist). The Sign in with
+  Apple entitlement needs a provisioning profile with that capability. The
   Podfile uses static frameworks with `$RNFirebaseDisableSPM` (Firebase from
   CocoaPods).
 - **SDK versions:** `firebase` 12 and `@firebase/rules-unit-testing` 5, because
