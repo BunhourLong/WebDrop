@@ -644,6 +644,11 @@ export function cleanGit({
   push,
   message,
 }) {
+  // git parses a leading "-" as an option: --upload-pack=<cmd> would run <cmd>.
+  if (!/^[\w.][\w.-]*$/.test(remote))
+    throw new Error(`refusing: invalid remote name ${JSON.stringify(remote)}`);
+  if (restoreFrom != null && !/^[0-9a-f]{7,40}$/i.test(restoreFrom))
+    throw new Error('refusing: --restore-from must be a commit sha');
   const risky = riskyConfig(repo);
   if (risky.length)
     throw new Error(
@@ -906,6 +911,18 @@ function selftest() {
     sanitize(`${shim}run();\n`),
     `${shim}run();\n`,
   );
+  for (const [name, args] of [
+    ['option-like remote', { remote: '--upload-pack=x' }],
+    ['option-like restore id', { restoreFrom: '--upload-pack=x' }],
+  ]) {
+    let msg = '';
+    try {
+      cleanGit({ repo: '/nonexistent', branch: 'main', ...args });
+    } catch (e) {
+      msg = e.message;
+    }
+    expect(`clean-git rejects ${name}`, msg.startsWith('refusing:'), true);
+  }
   if (scanText(fs.readFileSync(new URL(import.meta.url), 'utf8')).length) {
     fail++;
     console.log('FAIL scanner matches itself');
