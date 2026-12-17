@@ -12,6 +12,7 @@
     "test": "jest"
   },
   "dependencies": {
+    "@invertase/react-native-apple-authentication": "^2.5.1",
     "@react-native-documents/picker": "^12.0.2",
     "@react-native-firebase/app": "^26.4.0",
     "@react-native-firebase/auth": "^26.4.0",
@@ -29,6 +30,7 @@
     "react-native-get-random-values": "^2.0.0",
     "react-native-haptic-feedback": "^3.0.0",
     "react-native-mmkv": "^4.3.2",
+    "react-native-nitro-google-signin": "^2.3.1",
     "react-native-nitro-modules": "^0.37.1",
     "react-native-safe-area-context": "^5.5.2",
     "react-native-screens": "^4.29.0",

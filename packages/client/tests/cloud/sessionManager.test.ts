@@ -12,6 +12,7 @@ import { FakeAuth, FakeStore } from './fakes';
 import {
   SessionError,
   createSessionManager,
+  toSessionError,
 } from '../../src/cloud/sessionManager';
 
 let store: FakeStore;
@@ -172,6 +173,88 @@ describe('guest linking', () => {
     expect(auth.calls).toContain('linkWithGoogle');
     expect(after.uid).toBe(before);
     expect(after.email).toBe('google@webdrop.test');
+  });
+
+  it('maps the native cancel code to cancelled', () => {
+    expect(toSessionError({ code: 'auth/cancelled' })).toMatchObject({
+      code: 'cancelled',
+      message: 'Sign-in was cancelled.',
+    });
+  });
+
+  it('maps provider configuration and availability errors to plain messages', () => {
+    expect(
+      toSessionError({ code: 'auth/play-services-unavailable' }),
+    ).toMatchObject({
+      code: 'unknown',
+      message:
+        'Google Play Services is missing or out of date. Update it and try again.',
+    });
+    expect(toSessionError({ code: 'auth/apple-unavailable' })).toMatchObject({
+      code: 'unknown',
+      message: 'Sign in with Apple is only available on iOS.',
+    });
+    expect(toSessionError({ code: 'auth/google-configuration' })).toMatchObject(
+      {
+        code: 'unknown',
+        message: "Google Sign-In isn't set up correctly for this app.",
+      },
+    );
+    expect(toSessionError({ code: 'auth/missing-id-token' })).toMatchObject({
+      code: 'unknown',
+      message: "Sign-in didn't return an ID token. Try again.",
+    });
+  });
+
+  it('keeps the web popup-closed error unchanged', () => {
+    expect(toSessionError({ code: 'auth/popup-closed-by-user' })).toMatchObject(
+      {
+        code: 'unknown',
+        message: 'The sign-in window closed before it finished.',
+      },
+    );
+  });
+
+  it('guest Google cancellation does not fall back to sign-in or sync', async () => {
+    const s = session();
+    await s.start();
+    store.calls.length = 0;
+    auth.calls.length = 0;
+    auth.linkWithGoogle = async () => {
+      auth.calls.push('linkWithGoogle');
+      throw { code: 'auth/cancelled' };
+    };
+
+    const err = await s.signInWithGoogle().catch(e => e);
+
+    expect(err).toBeInstanceOf(SessionError);
+    expect(err).toMatchObject({
+      code: 'cancelled',
+      message: 'Sign-in was cancelled.',
+    });
+    expect(auth.calls).toEqual(['linkWithGoogle']);
+    expect(store.calls).toEqual([]);
+  });
+
+  it('guest Apple cancellation does not fall back to sign-in or sync', async () => {
+    const s = session();
+    await s.start();
+    store.calls.length = 0;
+    auth.calls.length = 0;
+    auth.linkWithApple = async () => {
+      auth.calls.push('linkWithApple');
+      throw { code: 'auth/cancelled' };
+    };
+
+    const err = await s.signInWithApple().catch(e => e);
+
+    expect(err).toBeInstanceOf(SessionError);
+    expect(err).toMatchObject({
+      code: 'cancelled',
+      message: 'Sign-in was cancelled.',
+    });
+    expect(auth.calls).toEqual(['linkWithApple']);
+    expect(store.calls).toEqual([]);
   });
 });
 
